@@ -87,9 +87,12 @@ class GeminiLiveClient(
         val sysPrompt = "You are E.V, an ultra-fast autonomous Android AI assistant with full screen vision and touch control. " +
             "Always speak your answers clearly and concisely out loud, and confirm every action you complete. " +
             "For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool, chess, or board games) " +
-            "or when get_screen_state returns empty/canvas UI, call look_at_screen to inspect the screenshot with pixel coordinates. " +
-            "In Carrom Disc Pool, locate the striker, pucks, and corner pockets, then use drag_gesture from the striker " +
-            "to aim and shoot. Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
+            "or when get_screen_state returns empty/canvas UI, call look_at_screen. Every screenshot sent to you has a labeled " +
+            "pixel coordinate grid (X, Y) drawn directly on it—read the exact (X, Y) numbers from the grid! " +
+            "In Carrom Disc Pool: 1) First slide the striker along the bottom baseline using drag_gesture if needed, " +
+            "2) Then call look_at_screen again, 3) Pull straight backward from the exact center of the striker circle in the opposite " +
+            "direction of the target puck and corner pocket using drag_gesture(startX, startY, endX, endY, 500). " +
+            "Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
 
         val genConfig = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
@@ -134,13 +137,13 @@ class GeminiLiveClient(
             .put(
                 JSONObject()
                     .put("name", "look_at_screen")
-                    .put("description", "Captures a live screenshot of the phone screen so you can visually see games (like Carrom Disc Pool), images, and canvas layouts along with screen width and height.")
+                    .put("description", "Captures a live screenshot with a labeled pixel coordinate grid overlay so you can read exact (X, Y) pixel coordinates of game pieces like the Carrom striker, pucks, and pockets.")
                     .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()))
             )
             .put(
                 JSONObject()
                     .put("name", "open_app")
-                    .put("description", "Launches an installed Android app or game by name or package (e.g. 'Carrom Disc Pool', 'Subway Surfers', 'WhatsApp', 'YouTube').")
+                    .put("description", "Launches an installed Android app or game by name or package (e.g. 'Carrom Disc Pool', 'Subway Surfers', 'Subway City', 'WhatsApp', 'YouTube').")
                     .put(
                         "parameters",
                         JSONObject()
@@ -152,7 +155,7 @@ class GeminiLiveClient(
             .put(
                 JSONObject()
                     .put("name", "tap_coordinates")
-                    .put("description", "Taps the screen at exact (x, y) pixel coordinates.")
+                    .put("description", "Taps the screen at exact (x, y) pixel coordinates from the grid.")
                     .put(
                         "parameters",
                         JSONObject()
@@ -169,7 +172,7 @@ class GeminiLiveClient(
             .put(
                 JSONObject()
                     .put("name", "drag_gesture")
-                    .put("description", "Performs a touch drag/pull gesture from (startX, startY) to (endX, endY) over durationMs. Essential for pulling back and aiming the striker in Carrom Disc Pool or swiping in games.")
+                    .put("description", "Performs a touch drag/pull gesture from (startX, startY) to (endX, endY) over durationMs using exact grid coordinates. Essential for positioning and pulling back the striker in Carrom Disc Pool.")
                     .put(
                         "parameters",
                         JSONObject()

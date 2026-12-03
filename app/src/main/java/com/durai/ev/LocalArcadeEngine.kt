@@ -14,7 +14,7 @@ class LocalArcadeEngine(
     private val scope: CoroutineScope,
     private val captureFrame: suspend () -> Bitmap?,
     private val performSwipe: (dir: String) -> Unit,
-    private val performTapAt: (x: Float, y: Float) -> Unit,
+    private val performNormTap: (normX: Float, normY: Float) -> Unit,
     private val onStateChange: (active: Boolean, gameName: String) -> Unit
 ) {
     private var loopJob: Job? = null
@@ -29,6 +29,8 @@ class LocalArcadeEngine(
 
     private val fastArcadePackages = mapOf(
         "com.kiloo.subwaysurf" to "Subway Surfers",
+        "subwaycity" to "Subway City",
+        "subway.city" to "Subway City",
         "com.imangi.templerun" to "Temple Run",
         "com.imangi.templerun2" to "Temple Run 2",
         "com.fingersoft.hillclimb" to "Hill Climb Racing",
@@ -38,14 +40,15 @@ class LocalArcadeEngine(
     fun isFastArcadePackage(pkg: String): Boolean {
         val lower = pkg.lowercase()
         return fastArcadePackages.keys.any { lower.contains(it) } ||
-            lower.contains("subwaysurf") ||
+            (lower.contains("subway") && (lower.contains("surf") || lower.contains("city") || lower.contains("run"))) ||
             lower.contains("templerun") ||
-            lower.contains("runner")
+            lower.contains("endless")
     }
 
     fun getGameDisplayName(pkg: String): String {
         val lower = pkg.lowercase()
-        return fastArcadePackages.entries.firstOrNull { lower.contains(it.key) }?.value ?: "Arcade Runner"
+        return fastArcadePackages.entries.firstOrNull { lower.contains(it.key) }?.value
+            ?: if (lower.contains("city")) "Subway City" else "Arcade Runner"
     }
 
     fun start(pkg: String) {
@@ -59,14 +62,14 @@ class LocalArcadeEngine(
         onStateChange(true, label)
 
         loopJob = scope.launch(Dispatchers.Default) {
-            delay(800)
+            delay(850)
             while (isActive && isRunning) {
                 val frame = captureFrame()
                 if (frame != null) {
                     processFrame(frame)
                     frame.recycle()
                 }
-                delay(75)
+                delay(70)
             }
         }
     }
@@ -74,14 +77,15 @@ class LocalArcadeEngine(
     private fun processFrame(bmp: Bitmap) {
         val w = bmp.width
         val h = bmp.height
-        if (w < 80 || h < 120) return
+        if (w < 80 || h < 80) return
 
+        val isLandscape = w > h
         val now = System.currentTimeMillis()
 
-        // 1. Detect Menu / Tap to Play / Game Over / Save Me static screen
+        // 1. Detect static Menu / "Tap to Play" / Game Over screen
         var centerHash = 0
-        val sampleXs = intArrayOf((w * 0.30f).toInt(), (w * 0.50f).toInt(), (w * 0.70f).toInt())
-        val sampleYs = intArrayOf((h * 0.45f).toInt(), (h * 0.58f).toInt(), (h * 0.70f).toInt())
+        val sampleXs = intArrayOf((w * 0.32f).toInt(), (w * 0.50f).toInt(), (w * 0.68f).toInt())
+        val sampleYs = intArrayOf((h * 0.44f).toInt(), (h * 0.58f).toInt(), (h * 0.70f).toInt())
         for (sx in sampleXs) {
             for (sy in sampleYs) {
                 val p = bmp.getPixel(sx, sy)
@@ -89,47 +93,56 @@ class LocalArcadeEngine(
             }
         }
 
-        if (abs(centerHash - prevCenterHash) < 25) {
+        if (abs(centerHash - prevCenterHash) < 28) {
             stagnantFrameCount++
         } else {
             stagnantFrameCount = 0
         }
         prevCenterHash = centerHash
 
-        if (stagnantFrameCount >= 11 && (now - lastPlayTapTime > 2000L)) {
+        if (stagnantFrameCount >= 11 && (now - lastPlayTapTime > 2100L)) {
             stagnantFrameCount = 0
             lastPlayTapTime = now
             currentLane = 1
 
-            // Alternate between Subway Surfers green PLAY button (bottom-right) and center Tap to Play
-            val tapGreenPlay = ((now / 2000L) % 2L == 0L)
-            val tapX = if (tapGreenPlay) w * 0.73f else w * 0.50f
-            val tapY = if (tapGreenPlay) h * 0.85f else h * 0.78f
-            performTapAt(tapX, tapY)
+            val alt = ((now / 2100L) % 2L == 0L)
+            if (isLandscape) {
+                // Landscape runners (Subway City): bottom-right PLAY button or center screen tap
+                if (alt) performNormTap(0.84f, 0.82f) else performNormTap(0.50f, 0.72f)
+            } else {
+                // Portrait runners (Subway Surfers): green PLAY button (0.73, 0.85) or center Tap to Play
+                if (alt) performNormTap(0.73f, 0.85f) else performNormTap(0.50f, 0.78f)
+            }
             return
         }
 
-        // 2. Vertical Obstacle Detection (Horizon-to-Player Perspective Corridors)
-        // Open track ties create high vertical pixel-to-pixel variance; solid train bodies & barriers create
-        // large uniform vertical blocks + saturated paint colors.
-        val laneTopX = floatArrayOf(w * 0.34f, w * 0.50f, w * 0.66f)
-        val laneBotX = floatArrayOf(w * 0.21f, w * 0.50f, w * 0.79f)
+        // 2. Orientation-Aware 3-Lane Horizon-to-Player Corridors
+        val laneTopX = if (isLandscape) {
+            floatArrayOf(w * 0.41f, w * 0.50f, w * 0.59f)
+        } else {
+            floatArrayOf(w * 0.34f, w * 0.50f, w * 0.66f)
+        }
+        val laneBotX = if (isLandscape) {
+            floatArrayOf(w * 0.32f, w * 0.50f, w * 0.68f)
+        } else {
+            floatArrayOf(w * 0.21f, w * 0.50f, w * 0.79f)
+        }
 
-        val yTop = (h * 0.45f).toInt()
-        val yMid = (h * 0.59f).toInt()
-        val yBot = (h * 0.73f).toInt()
+        val yTop = (h * (if (isLandscape) 0.42f else 0.46f)).toInt()
+        val yMid = (h * (if (isLandscape) 0.58f else 0.60f)).toInt()
+        val yBot = (h * (if (isLandscape) 0.76f else 0.74f)).toInt()
         val rows = 14
         val yStep = ((yBot - yTop) / rows).coerceAtLeast(1)
 
         val laneThreat = IntArray(3)
-        val highZoneThreat = IntArray(3)
-        val lowZoneThreat = IntArray(3)
+        val upperThreat = IntArray(3) // Tall train body / high barrier
+        val ankleThreat = IntArray(3) // Low jumpable hurdle at ankle height
 
         for (lane in 0..2) {
             var uniformSolidRun = 0
-            var colorHitScore = 0
-            var upperHits = 0
-            var lowerHits = 0
+            var totalScore = 0
+            var upperScore = 0
+            var ankleScore = 0
             var prevR = -1
             var prevG = -1
             var prevB = -1
@@ -145,28 +158,27 @@ class LocalArcadeEngine(
                 val g = Color.green(px)
                 val b = Color.blue(px)
 
-                var rowThreat = 0
-                // Solid train wall check: adjacent vertical samples share nearly identical color
+                var rowScore = 0
                 if (prevR != -1) {
                     val diff = abs(r - prevR) + abs(g - prevG) + abs(b - prevB)
-                    if (diff < 24) {
+                    if (diff < 22) {
                         uniformSolidRun++
-                        if (uniformSolidRun >= 2) rowThreat += 45
+                        if (uniformSolidRun >= 2) rowScore += 42
                     } else {
                         uniformSolidRun = 0
                     }
                 }
 
-                // Saturated train fronts (red, blue, yellow/orange hazard bars)
+                // Saturated train fronts (red, blue, yellow/orange hazard stripes)
                 val isRedTrain = (r > 165 && g < 85 && b < 85)
                 val isBlueTrain = (b > 165 && r < 85 && g < 125)
                 val isYellowHazard = (r > 195 && g > 165 && b < 80)
                 if (isRedTrain || isBlueTrain || isYellowHazard) {
-                    rowThreat += 65
+                    rowScore += 60
                 }
 
-                colorHitScore += rowThreat
-                if (y < yMid) upperHits += rowThreat else lowerHits += rowThreat
+                totalScore += rowScore
+                if (y < yMid) upperScore += rowScore else ankleScore += rowScore
 
                 prevR = r
                 prevG = g
@@ -174,46 +186,43 @@ class LocalArcadeEngine(
                 y += yStep
                 rowIdx++
             }
-            laneThreat[lane] = colorHitScore
-            highZoneThreat[lane] = upperHits
-            lowZoneThreat[lane] = lowerHits
+            laneThreat[lane] = totalScore
+            upperThreat[lane] = upperScore
+            ankleThreat[lane] = ankleScore
         }
 
-        if (now - lastActionTime < 195L) return
+        if (now - lastActionTime < 220L) return
 
-        val dangerThreshold = 230
+        // Higher threshold (310) prevents premature jumps while trains are still far away
+        val dangerThreshold = 310
         if (laneThreat[currentLane] > dangerThreshold) {
-            val bestAdjacent = when (currentLane) {
-                0 -> if (laneThreat[1] < dangerThreshold - 40) 1 else -1
-                2 -> if (laneThreat[1] < dangerThreshold - 40) 1 else -1
-                else -> {
-                    val leftSafe = laneThreat[0] < dangerThreshold - 40
-                    val rightSafe = laneThreat[2] < dangerThreshold - 40
-                    when {
-                        leftSafe && rightSafe -> if (laneThreat[0] <= laneThreat[2]) 0 else 2
-                        leftSafe -> 0
-                        rightSafe -> 2
-                        else -> -1
-                    }
-                }
+            val isLowHurdleOnly = (upperThreat[currentLane] < 75 && ankleThreat[currentLane] > 180)
+            val isHighBarrierOnly = (upperThreat[currentLane] > 180 && ankleThreat[currentLane] < 75)
+
+            if (isLowHurdleOnly) {
+                lastActionTime = now
+                performSwipe("UP")
+                return
+            }
+            if (isHighBarrierOnly) {
+                lastActionTime = now
+                performSwipe("DOWN")
+                return
             }
 
-            lastActionTime = now
-            when {
-                bestAdjacent != -1 && bestAdjacent < currentLane -> {
-                    currentLane = bestAdjacent
-                    performSwipe("LEFT")
-                }
-                bestAdjacent != -1 && bestAdjacent > currentLane -> {
-                    currentLane = bestAdjacent
-                    performSwipe("RIGHT")
-                }
-                highZoneThreat[currentLane] > lowZoneThreat[currentLane] * 1.4 -> {
-                    performSwipe("DOWN")
-                }
-                else -> {
-                    performSwipe("UP")
-                }
+            // For full-height trains, NEVER jump blindly! Always switch to the safest adjacent lane.
+            val targetLane = when (currentLane) {
+                0 -> 1
+                2 -> 1
+                else -> if (laneThreat[0] <= laneThreat[2]) 0 else 2
+            }
+
+            // Only switch if the target lane is actually safer than our current lane
+            if (laneThreat[targetLane] + 40 < laneThreat[currentLane]) {
+                lastActionTime = now
+                val dir = if (targetLane < currentLane) "LEFT" else "RIGHT"
+                currentLane = targetLane
+                performSwipe(dir)
             }
         }
     }

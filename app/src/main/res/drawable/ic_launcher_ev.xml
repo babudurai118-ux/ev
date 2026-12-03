@@ -6,7 +6,6 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep AMOLED Obsidian Background -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -21,7 +20,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Soft Ambient Core Aura -->
     <path android:pathData="M54,18 A36,36 0 1,1 53.99,18 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -36,7 +34,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Primary Precision Gradient Ring -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,20 A34,34 0 1,1 53.99,20 Z"
@@ -55,7 +52,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Outer Orbital Accent Arcs -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,13 A41,41 0 0,1 95,54"
@@ -69,7 +65,6 @@
         android:strokeLineCap="round"
         android:strokeWidth="2.2" />
 
-    <!-- Geometric Neural V-Aperture + Energy Core -->
     <path android:pathData="M36,41 L44,41 L54,63 L64,41 L72,41 L57.5,71 L50.5,71 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -84,7 +79,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Floating Neural Spark Node Above V -->
     <path
         android:fillColor="#00F5FF"
         android:pathData="M54,35 L58.5,41 L54,47 L49.5,41 Z" />

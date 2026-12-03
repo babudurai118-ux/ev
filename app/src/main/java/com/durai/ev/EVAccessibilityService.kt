@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
@@ -67,13 +70,11 @@ class EVAccessibilityService : AccessibilityService() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         localArcadeEngine = LocalArcadeEngine(
             scope = serviceScope,
-            captureFrame = { captureScaledBitmap(270, 585) },
+            captureFrame = { captureAspectAwareBitmap(320) },
             performSwipe = { dir -> performFastArcadeSwipe(dir) },
-            performTapAt = { x, y ->
+            performNormTap = { normX, normY ->
                 val dm = resources.displayMetrics
-                val realX = (x / 270f) * dm.widthPixels
-                val realY = (y / 585f) * dm.heightPixels
-                performTap(realX, realY)
+                performTap(normX * dm.widthPixels, normY * dm.heightPixels)
             },
             onStateChange = { active, gameName ->
                 mainHandler.post {
@@ -345,7 +346,7 @@ class EVAccessibilityService : AccessibilityService() {
                 cmd.contains("carrom", ignoreCase = true) ||
                 cmd.contains("look", ignoreCase = true)
 
-            val shotB64 = if (needsVision) captureScreenshotJpegBase64() else null
+            val shotB64 = if (needsVision) captureGriddedScreenshotJpegBase64() else null
 
             if (isPaused || liveClient?.isConnected != true) {
                 unpauseEV(silentToast = true)
@@ -367,17 +368,17 @@ class EVAccessibilityService : AccessibilityService() {
                         val tree = UITreeParser.parseActiveWindow(rootInActiveWindow)
                         result.put("elements", tree)
                         if (tree == "[]") {
-                            result.put("hint", "UI tree is empty (likely a game or canvas). Call look_at_screen to see visually.")
+                            result.put("hint", "UI tree is empty (likely a game or canvas). Call look_at_screen to see the coordinate-gridded screenshot.")
                         }
                     }
                     "look_at_screen" -> {
-                        val b64 = captureScreenshotJpegBase64()
+                        val b64 = captureGriddedScreenshotJpegBase64()
                         val dm = resources.displayMetrics
                         if (b64 != null) {
                             liveClient?.sendVisionFrame(b64)
                             result.put("screen_width", dm.widthPixels)
                             result.put("screen_height", dm.heightPixels)
-                            result.put("status", "Screenshot frame sent to your vision input. Analyze the board/screen and act.")
+                            result.put("status", "Gridded screenshot sent. Read the exact (X,Y) labels on the grid to aim/tap/drag.")
                         } else {
                             result.put("error", "Screenshot unavailable. Tell user to toggle E.V Accessibility OFF and ON once.")
                         }
@@ -410,11 +411,11 @@ class EVAccessibilityService : AccessibilityService() {
                         val sy = args.optInt("startY", -1)
                         val ex = args.optInt("endX", -1)
                         val ey = args.optInt("endY", -1)
-                        val dur = args.optLong("durationMs", 450L).coerceIn(100L, 2000L)
+                        val dur = args.optLong("durationMs", 480L).coerceIn(100L, 2000L)
                         if (sx >= 0 && sy >= 0 && ex >= 0 && ey >= 0) {
                             performDrag(sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), dur)
                             delay(dur + 1200L)
-                            captureScreenshotJpegBase64()?.let { liveClient?.sendVisionFrame(it) }
+                            captureGriddedScreenshotJpegBase64()?.let { liveClient?.sendVisionFrame(it) }
                             result.put("dragged", true)
                         } else {
                             result.put("error", "Invalid drag coordinates")
@@ -466,7 +467,11 @@ class EVAccessibilityService : AccessibilityService() {
         }
     }
 
-    private suspend fun captureScaledBitmap(targetW: Int, targetH: Int): Bitmap? {
+    /**
+     * Captures a screenshot preserving the device's current portrait or landscape orientation
+     * so Subway City (landscape) and Subway Surfers (portrait) never get squished.
+     */
+    private suspend fun captureAspectAwareBitmap(shortEdgePx: Int): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return suspendCancellableCoroutine { cont ->
             try {
@@ -482,6 +487,11 @@ class EVAccessibilityService : AccessibilityService() {
                             if (hwBmp != null) {
                                 val softBmp = hwBmp.copy(Bitmap.Config.ARGB_8888, false)
                                 hwBmp.recycle()
+                                val origW = softBmp.width
+                                val origH = softBmp.height
+                                val scale = shortEdgePx.toFloat() / minOf(origW, origH).coerceAtLeast(1)
+                                val targetW = (origW * scale).toInt().coerceAtLeast(80)
+                                val targetH = (origH * scale).toInt().coerceAtLeast(80)
                                 val scaled = Bitmap.createScaledBitmap(softBmp, targetW, targetH, true)
                                 if (scaled != softBmp) softBmp.recycle()
                                 if (cont.isActive) cont.resume(scaled)
@@ -501,15 +511,58 @@ class EVAccessibilityService : AccessibilityService() {
         }
     }
 
-    private suspend fun captureScreenshotJpegBase64(): String? {
-        val bmp = captureScaledBitmap(540, 1170) ?: return null
+    /**
+     * Draws a crisp, real-pixel coordinate grid onto the screenshot sent to Gemini Live
+     * so Carrom Disc Pool shots hit the exact striker & pocket pixel coordinates.
+     */
+    private suspend fun captureGriddedScreenshotJpegBase64(): String? {
+        val rawBmp = captureAspectAwareBitmap(640) ?: return null
+        val dm = resources.displayMetrics
+        val realW = dm.widthPixels
+        val realH = dm.heightPixels
+
+        val mutableBmp = rawBmp.copy(Bitmap.Config.ARGB_8888, true)
+        rawBmp.recycle()
+
+        val canvas = Canvas(mutableBmp)
+        val w = mutableBmp.width.toFloat()
+        val h = mutableBmp.height.toFloat()
+
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(115, 0, 229, 255)
+            strokeWidth = 1.5f
+        }
+        val bgPaint = Paint().apply {
+            color = Color.argb(175, 0, 0, 0)
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0, 245, 255)
+            textSize = 16f
+            isFakeBoldText = true
+        }
+
+        // Draw 5x5 real-pixel coordinate grid markers
+        for (i in 1..4) {
+            val gx = (w * i) / 5f
+            val realX = (realW * i) / 5
+            canvas.drawLine(gx, 0f, gx, h, linePaint)
+            canvas.drawRect(gx + 2f, 4f, gx + 54f, 24f, bgPaint)
+            canvas.drawText("x=$realX", gx + 4f, 20f, textPaint)
+
+            val gy = (h * i) / 5f
+            val realY = (realH * i) / 5
+            canvas.drawLine(0f, gy, w, gy, linePaint)
+            canvas.drawRect(4f, gy - 20f, 62f, gy - 2f, bgPaint)
+            canvas.drawText("y=$realY", 6f, gy - 6f, textPaint)
+        }
+
         return try {
             val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 65, out)
-            bmp.recycle()
+            mutableBmp.compress(Bitmap.CompressFormat.JPEG, 72, out)
+            mutableBmp.recycle()
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (_: Exception) {
-            bmp.recycle()
+            mutableBmp.recycle()
             null
         }
     }
@@ -518,9 +571,7 @@ class EVAccessibilityService : AccessibilityService() {
         val pm = packageManager
         val normalized = query.trim().lowercase()
 
-        // Known game & app package aliases so launcher queries never miss
         val packageAliases = mapOf(
-            "subway" to "com.kiloo.subwaysurf",
             "subway surf" to "com.kiloo.subwaysurf",
             "subway surfers" to "com.kiloo.subwaysurf",
             "carrom" to "com.miniclip.carrom",
@@ -582,7 +633,7 @@ class EVAccessibilityService : AccessibilityService() {
     private fun performFastArcadeSwipe(direction: String) {
         val dm = resources.displayMetrics
         val cx = dm.widthPixels / 2f
-        val cy = dm.heightPixels * 0.62f
+        val cy = dm.heightPixels * 0.60f
         val path = Path()
         when (direction) {
             "UP" -> {

@@ -32,7 +32,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="E.V // NEURAL AGENT"
+                    android:text="E.V // NEURAL AGENT v6"
                     android:textColor="#00E5FF"
                     android:textSize="19sp"
                     android:textStyle="bold" />
@@ -40,9 +40,9 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Gemini 3.8 Live • Screen Vision • Auto-Play Bot"
+                    android:text="Gemini 3.8 Live • Coordinate Grid Vision • Portrait/Landscape Bot"
                     android:textColor="#9AA0A6"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -96,7 +96,7 @@
             android:layout_height="42dp"
             android:layout_marginTop="6dp"
             android:checked="true"
-            android:text="Auto-Play &amp; Auto-Tap Play in Subway Surfers"
+            android:text="Auto-Play Runners (Subway Surfers &amp; Subway City)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 

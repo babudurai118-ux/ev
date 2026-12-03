@@ -37,7 +37,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Sleek Neural V-Core -->
     <path android:pathData="M34,39 L43,39 L54,64 L65,39 L74,39 L58,73 L50,73 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -52,7 +51,6 @@
         </aapt:attr>
     </path>
 
-    <!-- Diamond Pulse Core -->
     <path
         android:fillColor="#00F5FF"
         android:pathData="M54,32 L59.5,39 L54,46 L48.5,39 Z" />
