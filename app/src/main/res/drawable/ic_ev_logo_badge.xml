@@ -1,36 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="72dp"
     android:height="72dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <path
-        android:fillColor="#080C14"
-        android:pathData="M54,6 A48,48 0 1,1 53.99,6 Z"
-        android:strokeColor="#00E5FF"
-        android:strokeWidth="3" />
+    <path android:pathData="M54,4 A50,50 0 1,1 53.99,4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="50"
+                android:type="radial">
+                <item android:offset="0" android:color="#102038" />
+                <item android:offset="0.7" android:color="#070B14" />
+                <item android:offset="1" android:color="#030509" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,16 A38,38 0 0,1 92,54"
-        android:strokeColor="#00E5FF"
-        android:strokeLineCap="round"
-        android:strokeWidth="3" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M54,92 A38,38 0 0,1 16,54"
-        android:strokeColor="#00E5FF"
-        android:strokeLineCap="round"
-        android:strokeWidth="3" />
+        android:pathData="M54,14 A40,40 0 1,1 53.99,14 Z"
+        android:strokeWidth="3">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="14"
+                android:startY="14"
+                android:endX="94"
+                android:endY="94"
+                android:type="linear">
+                <item android:offset="0" android:color="#00F5FF" />
+                <item android:offset="1" android:color="#2979FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
+    <!-- Sleek Neural V-Core -->
+    <path android:pathData="M34,39 L43,39 L54,64 L65,39 L74,39 L58,73 L50,73 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="34"
+                android:startY="39"
+                android:endX="74"
+                android:endY="73"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFFFF" />
+                <item android:offset="1" android:color="#80D8FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Diamond Pulse Core -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M31,41 H48 V45.5 H36 V51.5 H46.5 V56 H36 V62.5 H48 V67 H31 Z" />
-    <path
-        android:fillColor="#00E5FF"
-        android:pathData="M53.5,63 A2.8,2.8 0 1,1 53.49,63 Z" />
-    <path
-        android:fillColor="#00E5FF"
-        android:pathData="M58,41 H63 L68.5,60.5 L74,41 H79 L70.8,67 H66.2 Z" />
+        android:fillColor="#00F5FF"
+        android:pathData="M54,32 L59.5,39 L54,46 L48.5,39 Z" />
 </vector>

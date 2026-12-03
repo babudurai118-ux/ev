@@ -18,8 +18,8 @@
             android:layout_marginBottom="14dp">
 
             <ImageView
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
                 android:src="@drawable/ic_ev_logo_badge" />
 
             <LinearLayout
@@ -40,7 +40,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Live Voice • Screen Vision • Auto-Play Arcade Bot"
+                    android:text="Gemini 3.8 Live • Screen Vision • Auto-Play Bot"
                     android:textColor="#9AA0A6"
                     android:textSize="12sp" />
             </LinearLayout>

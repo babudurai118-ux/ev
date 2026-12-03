@@ -41,9 +41,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbOrbSize: SeekBar
 
     private val models = listOf(
-        "gemini-4-live",
         "gemini-3.8-live",
-        "gemini-3.8-live-extended-thinking"
+        "gemini-3.8-live-extended-thinking",
+        "gemini-2.5-flash-native-audio-preview-12-2025"
     )
 
     private val pickImageLauncher = registerForActivityResult(
@@ -80,9 +80,13 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         etApiKey.setText(prefs.getString("gemini_api_key", ""))
-        val savedModel = prefs.getString("gemini_model", "gemini-4-live")
-        val modelIndex = models.indexOf(savedModel).coerceAtLeast(0)
-        spModel.setSelection(modelIndex)
+
+        var savedModel = prefs.getString("gemini_model", "gemini-3.8-live") ?: "gemini-3.8-live"
+        if (!models.contains(savedModel)) {
+            savedModel = "gemini-3.8-live"
+            prefs.edit().putString("gemini_model", savedModel).apply()
+        }
+        spModel.setSelection(models.indexOf(savedModel).coerceAtLeast(0))
 
         swAutoArcade.isChecked = prefs.getBoolean("auto_arcade_bot", true)
         swForceVoice.isChecked = prefs.getBoolean("force_voice_reply", true)
@@ -223,7 +227,7 @@ class MainActivity : AppCompatActivity() {
         val accessEnabled = isAccessibilityEnabled()
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val hasKey = !prefs.getString("gemini_api_key", "").isNullOrEmpty()
-        val model = prefs.getString("gemini_model", "gemini-4-live")
+        val model = prefs.getString("gemini_model", "gemini-3.8-live")
 
         tvStatus.text = """
             Active Model: $model

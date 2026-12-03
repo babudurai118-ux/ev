@@ -110,7 +110,6 @@ class AudioEngine(
                         val b64 = Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
                         onAudioChunkBase64(b64)
                     } else if (wasSpeaking) {
-                        // Signal end-of-speech turn to Gemini Live immediately so it responds without hanging!
                         wasSpeaking = false
                         onSpeechEnded()
                     }

@@ -70,7 +70,6 @@ class EVAccessibilityService : AccessibilityService() {
             captureFrame = { captureScaledBitmap(270, 585) },
             performSwipe = { dir -> performFastArcadeSwipe(dir) },
             performTapAt = { x, y ->
-                // Convert scaled 270x585 coordinates back to real display pixels
                 val dm = resources.displayMetrics
                 val realX = (x / 270f) * dm.widthPixels
                 val realY = (y / 585f) * dm.heightPixels
@@ -204,7 +203,11 @@ class EVAccessibilityService : AccessibilityService() {
     private fun unpauseEV(silentToast: Boolean = false) {
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
-        val model = prefs.getString("gemini_model", "gemini-4-live").orEmpty()
+        var model = prefs.getString("gemini_model", "gemini-3.8-live").orEmpty()
+        if (model == "gemini-4-live" || model.isEmpty()) {
+            model = "gemini-3.8-live"
+            prefs.edit().putString("gemini_model", model).apply()
+        }
 
         if (apiKey.isEmpty()) {
             Toast.makeText(this, "Set Gemini API Key in E.V app first", Toast.LENGTH_SHORT).show()
@@ -272,7 +275,6 @@ class EVAccessibilityService : AccessibilityService() {
             liveClient?.connect()
         }
 
-        // Also check active window package immediately when unpaused inside a game!
         val activePkg = rootInActiveWindow?.packageName?.toString() ?: currentForegroundPackage
         if (activePkg.isNotEmpty() && activePkg != packageName) {
             currentForegroundPackage = activePkg
@@ -514,17 +516,41 @@ class EVAccessibilityService : AccessibilityService() {
 
     private fun launchAppByNameOrPackage(query: String): Boolean {
         val pm = packageManager
-        pm.getLaunchIntentForPackage(query)?.let {
+        val normalized = query.trim().lowercase()
+
+        // Known game & app package aliases so launcher queries never miss
+        val packageAliases = mapOf(
+            "subway" to "com.kiloo.subwaysurf",
+            "subway surf" to "com.kiloo.subwaysurf",
+            "subway surfers" to "com.kiloo.subwaysurf",
+            "carrom" to "com.miniclip.carrom",
+            "carrom disc pool" to "com.miniclip.carrom",
+            "temple run" to "com.imangi.templerun2",
+            "whatsapp" to "com.whatsapp",
+            "youtube" to "com.google.android.youtube"
+        )
+
+        val aliasPkg = packageAliases.entries.firstOrNull { normalized.contains(it.key) }?.value
+        if (aliasPkg != null) {
+            pm.getLaunchIntentForPackage(aliasPkg)?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(it)
+                return true
+            }
+        }
+
+        pm.getLaunchIntentForPackage(query.trim())?.let {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(it)
             return true
         }
+
         val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
         val match = apps.firstOrNull {
-            it.loadLabel(pm).toString().equals(query, ignoreCase = true)
+            it.loadLabel(pm).toString().equals(query.trim(), ignoreCase = true)
         } ?: apps.firstOrNull {
-            it.loadLabel(pm).toString().contains(query, ignoreCase = true)
+            it.loadLabel(pm).toString().contains(query.trim(), ignoreCase = true)
         }
 
         if (match != null) {
@@ -576,7 +602,6 @@ class EVAccessibilityService : AccessibilityService() {
                 path.lineTo(cx + 140f, cy)
             }
         }
-        // 55ms flick gesture for instant game response
         val stroke = GestureDescription.StrokeDescription(path, 0, 55)
         dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }

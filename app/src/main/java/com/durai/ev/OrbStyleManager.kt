@@ -28,7 +28,7 @@ object OrbStyleManager {
     )
 
     val PRESETS = mapOf(
-        "cyber" to Preset("cyber", "#EB0A0D12", "#00E5FF", "#00E5FF"),
+        "cyber" to Preset("cyber", "#EB05080F", "#00F5FF", "#00F5FF"),
         "crimson" to Preset("crimson", "#EB1A0509", "#FF1744", "#FF5252"),
         "stark" to Preset("stark", "#EB161004", "#FFD54F", "#FFE082"),
         "stealth" to Preset("stealth", "#F5000000", "#FFFFFF", "#E0E0E0")
@@ -158,7 +158,6 @@ object OrbStyleManager {
         if (customBmp != null) {
             imageView.setImageBitmap(customBmp)
         } else {
-            // Render the built-in E.V Reactor Logo by default
             imageView.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.ic_ev_logo_badge))
         }
         imageView.alpha = if (isPaused) 0.45f else 1.0f
