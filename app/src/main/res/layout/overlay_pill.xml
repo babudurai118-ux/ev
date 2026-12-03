@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pillRoot"
+    android:layout_width="54dp"
+    android:layout_height="54dp"
+    android:background="@drawable/bg_pill"
+    android:elevation="10dp">
+
+    <TextView
+        android:id="@+id/tvPillLabel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:text="E.V"
+        android:textColor="#777777"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+</FrameLayout>

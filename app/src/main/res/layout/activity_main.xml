@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="E.V // AUTONOMOUS LIVE AGENT"
+            android:textColor="#00E5FF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="18dp"
+            android:text="Powered by Gemini 4 Live • Single-tap Orb: Pause/Listen • Double-tap: Keyboard"
+            android:textColor="#9AA0A6"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etApiKey"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="#121417"
+            android:hint="Paste Gemini API Key (AIza...)"
+            android:inputType="textPassword"
+            android:paddingHorizontal="14dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#5F6368"
+            android:textSize="14sp" />
+
+        <Spinner
+            android:id="@+id/spModel"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:background="#121417"
+            android:paddingHorizontal="10dp" />
+
+        <Button
+            android:id="@+id/btnSaveKey"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#00E5FF"
+            android:text="Save Configuration"
+            android:textColor="#000000"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="18dp"
+            android:background="#1F242A" />
+
+        <Button
+            android:id="@+id/btnMicPerm"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:backgroundTint="#181C20"
+            android:text="1. Grant Microphone &amp; Notifications"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnBatteryPerm"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#181C20"
+            android:text="2. Disable Battery Restrictions"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnAccessPerm"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#181C20"
+            android:text="3. Enable E.V Accessibility &amp; Floating Orb"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnHyperOsSetup"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#181C20"
+            android:text="4. HyperOS Autostart &amp; Root Whitelist"
+            android:textColor="#00E5FF" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="#0D1014"
+            android:padding="12dp"
+            android:text="Checking system status..."
+            android:textColor="#E8EAED"
+            android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>

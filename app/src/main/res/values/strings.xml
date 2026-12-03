@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">E.V</string>
+    <string name="accessibility_desc">Allows E.V to read UI elements, display its floating control orb, and automate screen actions on your command.</string>
+</resources>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="310dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_input_panel"
+    android:elevation="12dp"
+    android:orientation="horizontal"
+    android:padding="8dp">
+
+    <EditText
+        android:id="@+id/etCommand"
+        android:layout_width="0dp"
+        android:layout_height="42dp"
+        android:layout_weight="1"
+        android:background="#1A1F26"
+        android:hint="Command E.V..."
+        android:imeOptions="actionSend"
+        android:inputType="text"
+        android:paddingHorizontal="12dp"
+        android:singleLine="true"
+        android:textColor="#FFFFFF"
+        android:textColorHint="#6E7681"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnSendCmd"
+        android:layout_width="54dp"
+        android:layout_height="42dp"
+        android:layout_marginStart="6dp"
+        android:backgroundTint="#00E5FF"
+        android:text="GO"
+        android:textColor="#000000"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/btnCloseCmd"
+        android:layout_width="38dp"
+        android:layout_height="42dp"
+        android:layout_marginStart="4dp"
+        android:backgroundTint="#24292F"
+        android:text="X"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp" />
+</LinearLayout>
