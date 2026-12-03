@@ -17,7 +17,7 @@ class GeminiLiveClient(
     private val model: String,
     private val onSetupComplete: () -> Unit,
     private val onAudioOutput: (String) -> Unit,
-    private val onTextOutput: (String) -> Unit,
+    private val onTextOutput: (String, Boolean) -> Unit,
     private val onInterrupted: () -> Unit,
     private val onToolCall: (id: String, name: String, args: JSONObject) -> Unit,
     private val onStatusChange: (connected: Boolean, info: String) -> Unit
@@ -34,6 +34,7 @@ class GeminiLiveClient(
         private set
 
     private val pendingQueue = mutableListOf<String>()
+    private val turnTextBuffer = StringBuilder()
 
     fun connect() {
         disconnect()
@@ -83,11 +84,12 @@ class GeminiLiveClient(
             JSONObject().put("functionDeclarations", buildToolDeclarations())
         )
 
-        val sysPrompt = "You are E.V, an ultra-fast autonomous Android AI assistant running on the user's phone. " +
-            "Respond naturally and concisely. When the user asks you to perform a device task, inspect the screen using get_screen_state, " +
-            "then execute actions step by step using open_app, tap_coordinates, input_text, scroll_screen, or press_global. " +
-            "Always verify the updated screen state after each action until the user's goal is completely finished, " +
-            "then give a short spoken confirmation. Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
+        val sysPrompt = "You are E.V, an ultra-fast autonomous Android AI assistant with full screen vision and touch control. " +
+            "Always answer the user's questions clearly out loud and confirm every completed action with a short spoken reply. " +
+            "For standard apps, use get_screen_state. When the user is inside a game (such as Carrom Disc Pool, chess, or board games) " +
+            "or when get_screen_state returns empty/canvas UI, call look_at_screen to visually inspect the screenshot with pixel coordinates. " +
+            "In Carrom Disc Pool, locate the striker, white/black pucks, and corner pockets, then use drag_gesture from the striker " +
+            "to aim and shoot. For fast endless runners like Subway Surfers, E.V's local reflex bot automatically takes over."
 
         val setupPayload = JSONObject().put(
             "setup",
@@ -97,10 +99,7 @@ class GeminiLiveClient(
                     "generationConfig",
                     JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
                 )
-                .put(
-                    "outputAudioTranscription",
-                    JSONObject()
-                )
+                .put("outputAudioTranscription", JSONObject())
                 .put(
                     "systemInstruction",
                     JSONObject().put(
@@ -124,8 +123,14 @@ class GeminiLiveClient(
             )
             .put(
                 JSONObject()
+                    .put("name", "look_at_screen")
+                    .put("description", "Captures a live screenshot of the phone screen so you can visually see games (like Carrom Disc Pool), images, and canvas layouts along with screen width and height.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()))
+            )
+            .put(
+                JSONObject()
                     .put("name", "open_app")
-                    .put("description", "Launches an installed Android app by package name or app display name (e.g. WhatsApp, YouTube, Settings, com.whatsapp).")
+                    .put("description", "Launches an installed Android app or game by name or package (e.g. 'Carrom Disc Pool', 'Subway Surfers', 'WhatsApp', 'YouTube').")
                     .put(
                         "parameters",
                         JSONObject()
@@ -153,6 +158,26 @@ class GeminiLiveClient(
             )
             .put(
                 JSONObject()
+                    .put("name", "drag_gesture")
+                    .put("description", "Performs a touch drag/pull gesture from (startX, startY) to (endX, endY) over durationMs. Essential for pulling back and aiming the striker in Carrom Disc Pool or swiping in games.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put(
+                                "properties",
+                                JSONObject()
+                                    .put("startX", JSONObject().put("type", "INTEGER"))
+                                    .put("startY", JSONObject().put("type", "INTEGER"))
+                                    .put("endX", JSONObject().put("type", "INTEGER"))
+                                    .put("endY", JSONObject().put("type", "INTEGER"))
+                                    .put("durationMs", JSONObject().put("type", "INTEGER"))
+                            )
+                            .put("required", JSONArray().put("startX").put("startY").put("endX").put("endY"))
+                    )
+            )
+            .put(
+                JSONObject()
                     .put("name", "input_text")
                     .put("description", "Types text into a text field. Optionally provide (x, y) of the input field to focus it first.")
                     .put(
@@ -172,7 +197,7 @@ class GeminiLiveClient(
             .put(
                 JSONObject()
                     .put("name", "scroll_screen")
-                    .put("description", "Scrolls the screen UP, DOWN, LEFT, or RIGHT.")
+                    .put("description", "Scrolls or swipes the screen UP, DOWN, LEFT, or RIGHT.")
                     .put(
                         "parameters",
                         JSONObject()
@@ -230,8 +255,35 @@ class GeminiLiveClient(
         webSocket?.send(msg.toString())
     }
 
-    fun sendTextCommand(text: String, screenJson: String) {
-        val combined = "User request: $text\nVisible UI elements on screen: $screenJson"
+    fun sendVisionFrame(base64Jpeg: String) {
+        if (!isConnected || !isSetupDone) return
+        val msg = JSONObject().put(
+            "realtimeInput",
+            JSONObject().put(
+                "video",
+                JSONObject()
+                    .put("data", base64Jpeg)
+                    .put("mimeType", "image/jpeg")
+            )
+        )
+        webSocket?.send(msg.toString())
+    }
+
+    fun sendTextCommand(text: String, screenJson: String, screenshotB64: String? = null) {
+        val parts = JSONArray()
+        if (!screenshotB64.isNullOrEmpty()) {
+            parts.put(
+                JSONObject().put(
+                    "inlineData",
+                    JSONObject()
+                        .put("mimeType", "image/jpeg")
+                        .put("data", screenshotB64)
+                )
+            )
+        }
+        val combined = "User request: $text\nVisible UI elements: $screenJson"
+        parts.put(JSONObject().put("text", combined))
+
         val msg = JSONObject().put(
             "clientContent",
             JSONObject()
@@ -240,7 +292,7 @@ class GeminiLiveClient(
                     JSONArray().put(
                         JSONObject()
                             .put("role", "user")
-                            .put("parts", JSONArray().put(JSONObject().put("text", combined)))
+                            .put("parts", parts)
                     )
                 )
                 .put("turnComplete", true)
@@ -286,12 +338,13 @@ class GeminiLiveClient(
             if (json.has("serverContent")) {
                 val sc = json.getJSONObject("serverContent")
                 if (sc.optBoolean("interrupted", false)) {
+                    turnTextBuffer.clear()
                     onInterrupted()
                 }
                 if (sc.has("outputTranscription")) {
                     val transcript = sc.getJSONObject("outputTranscription").optString("text", "")
                     if (transcript.isNotBlank()) {
-                        onTextOutput(transcript)
+                        turnTextBuffer.append(transcript)
                     }
                 }
                 if (sc.has("modelTurn")) {
@@ -307,9 +360,18 @@ class GeminiLiveClient(
                                 }
                             } else if (part.has("text")) {
                                 val txt = part.optString("text", "")
-                                if (txt.isNotBlank()) onTextOutput(txt)
+                                if (txt.isNotBlank()) {
+                                    turnTextBuffer.append(txt)
+                                }
                             }
                         }
+                    }
+                }
+                if (sc.optBoolean("turnComplete", false)) {
+                    val fullText = turnTextBuffer.toString().trim()
+                    turnTextBuffer.clear()
+                    if (fullText.isNotEmpty()) {
+                        onTextOutput(fullText, true)
                     }
                 }
             }
@@ -334,6 +396,7 @@ class GeminiLiveClient(
     fun disconnect() {
         isConnected = false
         isSetupDone = false
+        turnTextBuffer.clear()
         synchronized(pendingQueue) {
             pendingQueue.clear()
         }

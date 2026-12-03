@@ -105,7 +105,8 @@ object OrbStyleManager {
         imageView: ImageView,
         labelView: TextView,
         isPaused: Boolean,
-        isExecuting: Boolean
+        isExecuting: Boolean,
+        isLocalBotActive: Boolean = false
     ) {
         val preset = getPreset(context)
         val dp = getOrbSizeDp(context)
@@ -123,6 +124,7 @@ object OrbStyleManager {
 
         val ringColor = when {
             isPaused -> Color.parseColor("#555555")
+            isLocalBotActive -> Color.parseColor("#00E676") // Neon Green for Local Reflex Bot
             isExecuting -> Color.parseColor("#FFB300")
             else -> Color.parseColor(preset.activeRingColor)
         }
@@ -149,10 +151,12 @@ object OrbStyleManager {
         } else {
             imageView.visibility = View.GONE
             labelView.visibility = View.VISIBLE
+            labelView.text = if (isLocalBotActive) "BOT" else "E.V"
             labelView.textSize = (dp * 0.22f).coerceIn(12f, 22f)
             labelView.setTextColor(
                 when {
                     isPaused -> Color.parseColor("#777777")
+                    isLocalBotActive -> Color.parseColor("#00E676")
                     isExecuting -> Color.parseColor("#FFB300")
                     else -> Color.parseColor(preset.textColor)
                 }

@@ -54,7 +54,7 @@ class EVForegroundService : Service() {
                 "E.V Live Session",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps E.V voice and UI control active"
+                description = "Keeps E.V voice, screen vision, and local game reflex active"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -70,7 +70,7 @@ class EVForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("E.V Active")
-            .setContentText("Listening for voice & UI commands")
+            .setContentText("Vision + Voice + Local Game Reflex Ready")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pendingIntent)
             .setOngoing(true)

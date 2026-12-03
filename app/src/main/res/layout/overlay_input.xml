@@ -13,7 +13,7 @@
         android:layout_height="44dp"
         android:layout_weight="1"
         android:background="#1A1F26"
-        android:hint="Command E.V..."
+        android:hint="Ask or command E.V..."
         android:imeOptions="actionSend"
         android:inputType="text"
         android:paddingHorizontal="12dp"

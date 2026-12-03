@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +31,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var etApiKey: EditText
     private lateinit var spModel: Spinner
+    private lateinit var swAutoArcade: Switch
+    private lateinit var swForceVoice: Switch
 
     private lateinit var previewContainer: FrameLayout
     private lateinit var ivOrbPreview: ImageView
@@ -38,9 +41,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbOrbSize: SeekBar
 
     private val models = listOf(
+        "gemini-4-live",
         "gemini-3.8-live",
-        "gemini-3.8-live-extended-thinking",
-        "gemini-2.5-flash-native-audio-preview-12-2025"
+        "gemini-3.8-live-extended-thinking"
     )
 
     private val pickImageLauncher = registerForActivityResult(
@@ -63,6 +66,8 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         etApiKey = findViewById(R.id.etApiKey)
         spModel = findViewById(R.id.spModel)
+        swAutoArcade = findViewById(R.id.swAutoArcade)
+        swForceVoice = findViewById(R.id.swForceVoice)
 
         previewContainer = findViewById(R.id.previewContainer)
         ivOrbPreview = findViewById(R.id.ivOrbPreview)
@@ -75,9 +80,19 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         etApiKey.setText(prefs.getString("gemini_api_key", ""))
-        val savedModel = prefs.getString("gemini_model", "gemini-3.8-live")
+        val savedModel = prefs.getString("gemini_model", "gemini-4-live")
         val modelIndex = models.indexOf(savedModel).coerceAtLeast(0)
         spModel.setSelection(modelIndex)
+
+        swAutoArcade.isChecked = prefs.getBoolean("auto_arcade_bot", true)
+        swForceVoice.isChecked = prefs.getBoolean("force_voice_reply", true)
+
+        swAutoArcade.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("auto_arcade_bot", isChecked).apply()
+        }
+        swForceVoice.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("force_voice_reply", isChecked).apply()
+        }
 
         findViewById<Button>(R.id.btnSaveKey).setOnClickListener {
             val key = etApiKey.text.toString().trim()
@@ -90,7 +105,6 @@ class MainActivity : AppCompatActivity() {
             updateStatus()
         }
 
-        // Orb Size Slider (48dp to 112dp, default 68dp)
         val initialDp = OrbStyleManager.getOrbSizeDp(this)
         sbOrbSize.progress = (initialDp - 48).coerceIn(0, 64)
         tvOrbSizeLabel.text = "Orb Size: ${initialDp} dp"
@@ -107,7 +121,6 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        // Default Presets
         findViewById<Button>(R.id.btnPresetCyber).setOnClickListener {
             OrbStyleManager.setPreset(this, "cyber")
             refreshOrbPreviewAndService()
@@ -125,7 +138,6 @@ class MainActivity : AppCompatActivity() {
             refreshOrbPreviewAndService()
         }
 
-        // Custom Image
         findViewById<Button>(R.id.btnPickOrbImage).setOnClickListener {
             pickImageLauncher.launch("image/*")
         }
@@ -135,7 +147,6 @@ class MainActivity : AppCompatActivity() {
             refreshOrbPreviewAndService()
         }
 
-        // Permissions
         findViewById<Button>(R.id.btnMicPerm).setOnClickListener {
             val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -212,14 +223,14 @@ class MainActivity : AppCompatActivity() {
         val accessEnabled = isAccessibilityEnabled()
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val hasKey = !prefs.getString("gemini_api_key", "").isNullOrEmpty()
-        val model = prefs.getString("gemini_model", "gemini-3.8-live")
+        val model = prefs.getString("gemini_model", "gemini-4-live")
 
         tvStatus.text = """
             Active Model: $model
             API Key: ${if (hasKey) "READY" else "MISSING"}
             Microphone: ${if (micGranted) "GRANTED" else "MISSING"}
             Battery Unrestricted: ${if (batteryExempt) "ENABLED" else "RESTRICTED"}
-            Accessibility & Floating Orb: ${if (accessEnabled) "LIVE" else "DISABLED"}
+            Accessibility & Screen Vision: ${if (accessEnabled) "LIVE" else "DISABLED"}
         """.trimIndent()
     }
 

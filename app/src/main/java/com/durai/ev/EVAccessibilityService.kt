@@ -6,11 +6,15 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
+import android.view.Display
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -30,7 +34,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
 
 class EVAccessibilityService : AccessibilityService() {
 
@@ -45,21 +52,64 @@ class EVAccessibilityService : AccessibilityService() {
 
     private var isPaused = true
     private var isExecutingAction = false
+    private var currentForegroundPackage = ""
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var liveClient: GeminiLiveClient? = null
     private var audioEngine: AudioEngine? = null
+    private var localArcadeEngine: LocalArcadeEngine? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        localArcadeEngine = LocalArcadeEngine(
+            scope = serviceScope,
+            captureFrame = { captureScaledBitmap(360, 640) },
+            performSwipe = { dir -> performScroll(dir) },
+            performTapCenter = {
+                val dm = resources.displayMetrics
+                performTap(dm.widthPixels / 2f, dm.heightPixels * 0.72f)
+            },
+            onStateChange = { active, gameName ->
+                mainHandler.post {
+                    refreshOrbAppearance()
+                    if (active) {
+                        Toast.makeText(this, "E.V Local Reflex Bot: $gameName", Toast.LENGTH_SHORT).show()
+                        audioEngine?.speakFallbackIfSilent("Local reflex mode active for $gameName")
+                    }
+                }
+            }
+        )
         showFloatingPill()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui") return
+        if (pkg != currentForegroundPackage) {
+            currentForegroundPackage = pkg
+            evaluateForegroundAppMode(pkg)
+        }
+    }
+
+    private fun evaluateForegroundAppMode(pkg: String) {
+        if (isPaused) {
+            localArcadeEngine?.stop()
+            return
+        }
+        val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
+        val autoArcade = prefs.getBoolean("auto_arcade_bot", true)
+
+        if (autoArcade && localArcadeEngine?.isFastArcadePackage(pkg) == true) {
+            // Switch automatically to zero-latency on-device reflex bot for Subway Surfers / Temple Run
+            localArcadeEngine?.start(pkg)
+        } else if (localArcadeEngine?.isRunning == true) {
+            localArcadeEngine?.stop()
+            refreshOrbAppearance()
+        }
     }
 
     override fun onInterrupt() {
@@ -84,7 +134,8 @@ class EVAccessibilityService : AccessibilityService() {
                 imageView = iv,
                 labelView = tv,
                 isPaused = isPaused,
-                isExecuting = isExecutingAction
+                isExecuting = isExecutingAction,
+                isLocalBotActive = localArcadeEngine?.isRunning == true
             )
             pillParams?.let { windowManager.updateViewLayout(root, it) }
         }
@@ -151,11 +202,7 @@ class EVAccessibilityService : AccessibilityService() {
     private fun unpauseEV(silentToast: Boolean = false) {
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
-        var model = prefs.getString("gemini_model", "gemini-3.8-live").orEmpty()
-        if (model == "gemini-4-live") {
-            model = "gemini-3.8-live"
-            prefs.edit().putString("gemini_model", model).apply()
-        }
+        val model = prefs.getString("gemini_model", "gemini-4-live").orEmpty()
 
         if (apiKey.isEmpty()) {
             Toast.makeText(this, "Set Gemini API Key in E.V app first", Toast.LENGTH_SHORT).show()
@@ -167,8 +214,11 @@ class EVAccessibilityService : AccessibilityService() {
         EVForegroundService.start(this)
 
         if (audioEngine == null) {
-            audioEngine = AudioEngine(serviceScope) { b64Audio ->
-                liveClient?.sendAudioChunk(b64Audio)
+            audioEngine = AudioEngine(this, serviceScope) { b64Audio ->
+                // Pause cloud audio streaming while local reflex bot is playing fast games to save tokens
+                if (localArcadeEngine?.isRunning != true) {
+                    liveClient?.sendAudioChunk(b64Audio)
+                }
             }
         }
         audioEngine?.isMuted = false
@@ -188,7 +238,12 @@ class EVAccessibilityService : AccessibilityService() {
                 onAudioOutput = { pcmB64 ->
                     audioEngine?.playPcmBase64(pcmB64)
                 },
-                onTextOutput = { _ -> },
+                onTextOutput = { fullReply, isTurnEnd ->
+                    val forceVoice = prefs.getBoolean("force_voice_reply", true)
+                    if (isTurnEnd && forceVoice) {
+                        audioEngine?.speakFallbackIfSilent(fullReply)
+                    }
+                },
                 onInterrupted = {
                     audioEngine?.clearPlaybackBuffer()
                 },
@@ -205,11 +260,16 @@ class EVAccessibilityService : AccessibilityService() {
             )
             liveClient?.connect()
         }
+
+        if (currentForegroundPackage.isNotEmpty()) {
+            evaluateForegroundAppMode(currentForegroundPackage)
+        }
     }
 
     private fun pauseEV() {
         isPaused = true
         isExecutingAction = false
+        localArcadeEngine?.stop()
         audioEngine?.isMuted = true
         audioEngine?.stop()
         audioEngine = null
@@ -260,12 +320,23 @@ class EVAccessibilityService : AccessibilityService() {
     }
 
     private fun dispatchTextCommand(cmd: String) {
-        val screenJson = UITreeParser.parseActiveWindow(rootInActiveWindow)
-        if (isPaused || liveClient?.isConnected != true) {
-            unpauseEV(silentToast = true)
+        serviceScope.launch {
+            val screenJson = UITreeParser.parseActiveWindow(rootInActiveWindow)
+            // If UI tree is empty (e.g. inside a game) or user asks what's on screen, attach screenshot automatically!
+            val needsVision = screenJson == "[]" ||
+                cmd.contains("screen", ignoreCase = true) ||
+                cmd.contains("play", ignoreCase = true) ||
+                cmd.contains("shoot", ignoreCase = true) ||
+                cmd.contains("carrom", ignoreCase = true) ||
+                cmd.contains("look", ignoreCase = true)
+
+            val shotB64 = if (needsVision) captureScreenshotJpegBase64() else null
+
+            if (isPaused || liveClient?.isConnected != true) {
+                unpauseEV(silentToast = true)
+            }
+            liveClient?.sendTextCommand(cmd, screenJson, shotB64)
         }
-        // Queues automatically if handshake is still completing, then flushes on setupComplete
-        liveClient?.sendTextCommand(cmd, screenJson)
     }
 
     private fun handleToolCall(callId: String, name: String, args: JSONObject) {
@@ -280,11 +351,26 @@ class EVAccessibilityService : AccessibilityService() {
                     "get_screen_state" -> {
                         val tree = UITreeParser.parseActiveWindow(rootInActiveWindow)
                         result.put("elements", tree)
+                        if (tree == "[]") {
+                            result.put("hint", "UI tree is empty (likely a game or canvas). Call look_at_screen to see visually.")
+                        }
+                    }
+                    "look_at_screen" -> {
+                        val b64 = captureScreenshotJpegBase64()
+                        val dm = resources.displayMetrics
+                        if (b64 != null) {
+                            liveClient?.sendVisionFrame(b64)
+                            result.put("screen_width", dm.widthPixels)
+                            result.put("screen_height", dm.heightPixels)
+                            result.put("status", "Screenshot frame sent to your vision input. Analyze the board/screen and act.")
+                        } else {
+                            result.put("error", "Screenshot unavailable")
+                        }
                     }
                     "open_app" -> {
                         val appQuery = args.optString("app_name", "")
                         val launched = launchAppByNameOrPackage(appQuery)
-                        delay(1200)
+                        delay(1300)
                         result.put("launched", launched)
                         result.put("screen_after", UITreeParser.parseActiveWindow(rootInActiveWindow))
                     }
@@ -302,6 +388,22 @@ class EVAccessibilityService : AccessibilityService() {
                             result.put("screen_after", UITreeParser.parseActiveWindow(rootInActiveWindow))
                         } else {
                             result.put("error", "Invalid coordinates")
+                        }
+                    }
+                    "drag_gesture" -> {
+                        val sx = args.optInt("startX", -1)
+                        val sy = args.optInt("startY", -1)
+                        val ex = args.optInt("endX", -1)
+                        val ey = args.optInt("endY", -1)
+                        val dur = args.optLong("durationMs", 450L).coerceIn(100L, 2000L)
+                        if (sx >= 0 && sy >= 0 && ex >= 0 && ey >= 0) {
+                            performDrag(sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), dur)
+                            delay(dur + 1200L)
+                            // Send updated post-shot frame for board games like Carrom
+                            captureScreenshotJpegBase64()?.let { liveClient?.sendVisionFrame(it) }
+                            result.put("dragged", true)
+                        } else {
+                            result.put("error", "Invalid drag coordinates")
                         }
                     }
                     "input_text" -> {
@@ -350,6 +452,54 @@ class EVAccessibilityService : AccessibilityService() {
         }
     }
 
+    private suspend fun captureScaledBitmap(targetW: Int, targetH: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return suspendCancellableCoroutine { cont ->
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val hb = screenshot.hardwareBuffer
+                            val cs = screenshot.colorSpace
+                            val hwBmp = Bitmap.wrapHardwareBuffer(hb, cs)
+                            hb.close()
+                            if (hwBmp != null) {
+                                val softBmp = hwBmp.copy(Bitmap.Config.ARGB_8888, false)
+                                hwBmp.recycle()
+                                val scaled = Bitmap.createScaledBitmap(softBmp, targetW, targetH, true)
+                                if (scaled != softBmp) softBmp.recycle()
+                                if (cont.isActive) cont.resume(scaled)
+                            } else {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                )
+            } catch (_: Exception) {
+                if (cont.isActive) cont.resume(null)
+            }
+        }
+    }
+
+    private suspend fun captureScreenshotJpegBase64(): String? {
+        val bmp = captureScaledBitmap(540, 1170) ?: return null
+        return try {
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 65, out)
+            bmp.recycle()
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            bmp.recycle()
+            null
+        }
+    }
+
     private fun launchAppByNameOrPackage(query: String): Boolean {
         val pm = packageManager
         pm.getLaunchIntentForPackage(query)?.let {
@@ -382,6 +532,15 @@ class EVAccessibilityService : AccessibilityService() {
         dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
+    private fun performDrag(sx: Float, sy: Float, ex: Float, ey: Float, durationMs: Long) {
+        val path = Path().apply {
+            moveTo(sx, sy)
+            lineTo(ex, ey)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
     private fun performScroll(direction: String) {
         val dm = resources.displayMetrics
         val cx = dm.widthPixels / 2f
@@ -389,23 +548,23 @@ class EVAccessibilityService : AccessibilityService() {
         val path = Path()
         when (direction) {
             "UP" -> {
-                path.moveTo(cx, cy * 0.6f)
-                path.lineTo(cx, cy * 1.4f)
+                path.moveTo(cx, cy * 1.3f)
+                path.lineTo(cx, cy * 0.65f)
             }
             "LEFT" -> {
-                path.moveTo(cx * 1.5f, cy)
-                path.lineTo(cx * 0.5f, cy)
+                path.moveTo(cx * 1.45f, cy)
+                path.lineTo(cx * 0.55f, cy)
             }
             "RIGHT" -> {
-                path.moveTo(cx * 0.5f, cy)
-                path.lineTo(cx * 1.5f, cy)
+                path.moveTo(cx * 0.55f, cy)
+                path.lineTo(cx * 1.45f, cy)
             }
             else -> {
-                path.moveTo(cx, cy * 1.4f)
-                path.lineTo(cx, cy * 0.6f)
+                path.moveTo(cx, cy * 0.65f)
+                path.lineTo(cx, cy * 1.3f)
             }
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 280)
+        val stroke = GestureDescription.StrokeDescription(path, 0, 180)
         dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
@@ -422,6 +581,7 @@ class EVAccessibilityService : AccessibilityService() {
         super.onDestroy()
         instance = null
         pauseEV()
+        audioEngine?.shutdown()
         serviceScope.cancel()
         pillView?.let { windowManager.removeView(it) }
         closeKeyboardInput()

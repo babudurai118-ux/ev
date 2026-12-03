@@ -13,9 +13,9 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="E.V // AUTONOMOUS LIVE AGENT"
+            android:text="E.V // HYBRID VISION &amp; GAME AGENT"
             android:textColor="#00E5FF"
-            android:textSize="20sp"
+            android:textSize="19sp"
             android:textStyle="bold" />
 
         <TextView
@@ -23,7 +23,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:layout_marginBottom="14dp"
-            android:text="Single-tap Orb: Pause/Listen • Double-tap: Keyboard"
+            android:text="Gemini Live Vision + Voice + Local Auto-Reflex Engine"
             android:textColor="#9AA0A6"
             android:textSize="12sp" />
 
@@ -60,7 +60,40 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginVertical="16dp"
+            android:layout_marginVertical="14dp"
+            android:background="#1F242A" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="HYBRID GAME &amp; VOICE SETTINGS"
+            android:textColor="#00E5FF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <Switch
+            android:id="@+id/swAutoArcade"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="6dp"
+            android:checked="true"
+            android:text="Auto-Detect Fast Arcade Games (Local Reflex Bot)"
+            android:textColor="#E8EAED"
+            android:textSize="13sp" />
+
+        <Switch
+            android:id="@+id/swForceVoice"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:checked="true"
+            android:text="Always Speak Voice Replies (TTS + Live Audio)"
+            android:textColor="#E8EAED"
+            android:textSize="13sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="14dp"
             android:background="#1F242A" />
 
         <TextView
@@ -68,7 +101,7 @@
             android:layout_height="wrap_content"
             android:text="ORB CUSTOMIZATION"
             android:textColor="#00E5FF"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -126,24 +159,16 @@
             </LinearLayout>
         </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Default Presets:"
-            android:textColor="#9AA0A6"
-            android:textSize="12sp" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnPresetCyber"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
                 android:backgroundTint="#0A1922"
                 android:text="Cyber"
@@ -153,7 +178,7 @@
             <Button
                 android:id="@+id/btnPresetCrimson"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#220A0E"
@@ -164,7 +189,7 @@
             <Button
                 android:id="@+id/btnPresetStark"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#221908"
@@ -175,7 +200,7 @@
             <Button
                 android:id="@+id/btnPresetStealth"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#161616"
@@ -193,7 +218,7 @@
             <Button
                 android:id="@+id/btnPickOrbImage"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:backgroundTint="#181C20"
                 android:text="Pick Custom Image"
@@ -203,10 +228,10 @@
             <Button
                 android:id="@+id/btnClearOrbImage"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:layout_marginStart="8dp"
                 android:backgroundTint="#181C20"
-                android:text="Reset Image"
+                android:text="Reset"
                 android:textColor="#AAAAAA"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -214,13 +239,13 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginVertical="16dp"
+            android:layout_marginVertical="14dp"
             android:background="#1F242A" />
 
         <Button
             android:id="@+id/btnMicPerm"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:backgroundTint="#181C20"
             android:text="1. Grant Microphone &amp; Notifications"
             android:textColor="#FFFFFF" />
@@ -228,7 +253,7 @@
         <Button
             android:id="@+id/btnBatteryPerm"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
             android:text="2. Disable Battery Restrictions"
@@ -237,16 +262,16 @@
         <Button
             android:id="@+id/btnAccessPerm"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
-            android:text="3. Enable E.V Accessibility &amp; Orb"
+            android:text="3. Enable E.V Accessibility (Screen Vision)"
             android:textColor="#FFFFFF" />
 
         <Button
             android:id="@+id/btnHyperOsSetup"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
             android:text="4. HyperOS Autostart &amp; Root Whitelist"
