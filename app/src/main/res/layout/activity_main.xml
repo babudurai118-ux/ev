@@ -10,22 +10,41 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="E.V // HYBRID VISION &amp; GAME AGENT"
-            android:textColor="#00E5FF"
-            android:textSize="19sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:layout_marginBottom="14dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="14dp"
-            android:text="Gemini Live Vision + Voice + Local Auto-Reflex Engine"
-            android:textColor="#9AA0A6"
-            android:textSize="12sp" />
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:src="@drawable/ic_ev_logo_badge" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="E.V // NEURAL AGENT"
+                    android:textColor="#00E5FF"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Live Voice • Screen Vision • Auto-Play Arcade Bot"
+                    android:textColor="#9AA0A6"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
 
         <EditText
             android:id="@+id/etApiKey"
@@ -66,7 +85,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="HYBRID GAME &amp; VOICE SETTINGS"
+            android:text="HYBRID GAME &amp; VOICE ENGINE"
             android:textColor="#00E5FF"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -77,7 +96,7 @@
             android:layout_height="42dp"
             android:layout_marginTop="6dp"
             android:checked="true"
-            android:text="Auto-Detect Fast Arcade Games (Local Reflex Bot)"
+            android:text="Auto-Play &amp; Auto-Tap Play in Subway Surfers"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 
@@ -86,7 +105,7 @@
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:checked="true"
-            android:text="Always Speak Voice Replies (TTS + Live Audio)"
+            android:text="Always Speak Voice Replies (Live Audio + TTS)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 
@@ -113,8 +132,8 @@
 
             <FrameLayout
                 android:id="@+id/previewContainer"
-                android:layout_width="68dp"
-                android:layout_height="68dp"
+                android:layout_width="70dp"
+                android:layout_height="70dp"
                 android:background="#14181E">
 
                 <ImageView
@@ -145,7 +164,7 @@
                     android:id="@+id/tvOrbSizeLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Orb Size: 68 dp"
+                    android:text="Orb Size: 70 dp"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
 
@@ -155,7 +174,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:max="64"
-                    android:progress="20" />
+                    android:progress="22" />
             </LinearLayout>
         </LinearLayout>
 
@@ -231,7 +250,7 @@
                 android:layout_height="40dp"
                 android:layout_marginStart="8dp"
                 android:backgroundTint="#181C20"
-                android:text="Reset"
+                android:text="Use E.V Logo"
                 android:textColor="#AAAAAA"
                 android:textSize="12sp" />
         </LinearLayout>

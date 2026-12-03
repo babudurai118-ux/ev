@@ -45,7 +45,7 @@ class GeminiLiveClient(
             override fun onOpen(ws: WebSocket, response: Response) {
                 isConnected = true
                 sendSetupMessage(ws)
-                onStatusChange(true, "Handshaking with $model...")
+                onStatusChange(true, "Connecting to $model...")
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
@@ -74,7 +74,7 @@ class GeminiLiveClient(
                 isConnected = false
                 isSetupDone = false
                 Log.e("EV_LIVE", "WebSocket failure", t)
-                onStatusChange(false, "Error: ${t.message}")
+                onStatusChange(false, "Network Error: ${t.message}")
             }
         })
     }
@@ -85,20 +85,30 @@ class GeminiLiveClient(
         )
 
         val sysPrompt = "You are E.V, an ultra-fast autonomous Android AI assistant with full screen vision and touch control. " +
-            "Always answer the user's questions clearly out loud and confirm every completed action with a short spoken reply. " +
-            "For standard apps, use get_screen_state. When the user is inside a game (such as Carrom Disc Pool, chess, or board games) " +
-            "or when get_screen_state returns empty/canvas UI, call look_at_screen to visually inspect the screenshot with pixel coordinates. " +
-            "In Carrom Disc Pool, locate the striker, white/black pucks, and corner pockets, then use drag_gesture from the striker " +
-            "to aim and shoot. For fast endless runners like Subway Surfers, E.V's local reflex bot automatically takes over."
+            "Always speak your answers clearly and concisely out loud, and confirm every action you complete. " +
+            "For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool, chess, or board games) " +
+            "or when get_screen_state returns empty/canvas UI, call look_at_screen to inspect the screenshot with pixel coordinates. " +
+            "In Carrom Disc Pool, locate the striker, pucks, and corner pockets, then use drag_gesture from the striker " +
+            "to aim and shoot. Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
+
+        val genConfig = JSONObject()
+            .put("responseModalities", JSONArray().put("AUDIO"))
+            .put(
+                "speechConfig",
+                JSONObject().put(
+                    "voiceConfig",
+                    JSONObject().put(
+                        "prebuiltVoiceConfig",
+                        JSONObject().put("voiceName", "Puck")
+                    )
+                )
+            )
 
         val setupPayload = JSONObject().put(
             "setup",
             JSONObject()
                 .put("model", "models/$model")
-                .put(
-                    "generationConfig",
-                    JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
-                )
+                .put("generationConfig", genConfig)
                 .put("outputAudioTranscription", JSONObject())
                 .put(
                     "systemInstruction",
@@ -251,6 +261,15 @@ class GeminiLiveClient(
                     .put("data", base64Pcm)
                     .put("mimeType", "audio/pcm;rate=16000")
             )
+        )
+        webSocket?.send(msg.toString())
+    }
+
+    fun sendAudioStreamEnd() {
+        if (!isConnected || !isSetupDone) return
+        val msg = JSONObject().put(
+            "realtimeInput",
+            JSONObject().put("audioStreamEnd", true)
         )
         webSocket?.send(msg.toString())
     }

@@ -11,15 +11,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Ultra-fast on-device pixel/frame-delta reflex engine for endless runners & arcade games
- * (e.g. Subway Surfers, Temple Run, Chrome Dino) where cloud API latency (600ms+) is too slow.
- * Uses < 4 MB RAM and executes lane-dodge / jump / roll swipes in ~25ms.
+ * High-speed on-device computer vision reflex engine for Subway Surfers & Temple Run.
+ * 1. Auto-detects Menu / Game Over / "Tap to Play" screens and taps PLAY automatically.
+ * 2. During active runs, tracks 3-lane background scroll baselines + vertical obstacle height
+ *    (full train vs low barrier vs high barrier) to choose LEFT / RIGHT / UP / DOWN with ~22ms latency.
  */
 class LocalArcadeEngine(
     private val scope: CoroutineScope,
     private val captureFrame: suspend () -> Bitmap?,
     private val performSwipe: (dir: String) -> Unit,
-    private val performTapCenter: () -> Unit,
+    private val performTapAt: (x: Float, y: Float) -> Unit,
     private val onStateChange: (active: Boolean, gameName: String) -> Unit
 ) {
     private var loopJob: Job? = null
@@ -27,8 +28,13 @@ class LocalArcadeEngine(
         private set
 
     private var currentLane = 1 // 0 = Left, 1 = Center, 2 = Right
-    private var prevLaneSignatures = IntArray(3)
     private var lastActionTime = 0L
+    private var lastPlayTapTime = 0L
+    private var stagnantFrameCount = 0
+    private var prevCenterHash = 0
+
+    // Adaptive baseline luminance for open track in each of the 3 lanes
+    private val laneBaseLum = FloatArray(3) { -1f }
 
     private val fastArcadePackages = mapOf(
         "com.kiloo.subwaysurf" to "Subway Surfers",
@@ -55,104 +61,173 @@ class LocalArcadeEngine(
         if (isRunning) return
         isRunning = true
         currentLane = 1
-        prevLaneSignatures = IntArray(3)
+        stagnantFrameCount = 0
+        prevCenterHash = 0
+        for (i in 0..2) laneBaseLum[i] = -1f
+
         val label = getGameDisplayName(pkg)
         onStateChange(true, label)
 
         loopJob = scope.launch(Dispatchers.Default) {
+            // Brief wait on launch so game splash finishes
+            delay(900)
             while (isActive && isRunning) {
                 val frame = captureFrame()
                 if (frame != null) {
-                    analyzeAndReact(frame)
+                    processFrame(frame)
                     frame.recycle()
                 }
-                // Respect Android 11+ AccessibilityService screenshot rate while maintaining fast reflexes
-                delay(140)
+                // 85ms cycle (~12 FPS full-frame CV analysis)
+                delay(85)
             }
         }
     }
 
-    private fun analyzeAndReact(bmp: Bitmap) {
+    private fun processFrame(bmp: Bitmap) {
         val w = bmp.width
         val h = bmp.height
-        if (w < 60 || h < 100) return
+        if (w < 80 || h < 120) return
 
         val now = System.currentTimeMillis()
-        if (now - lastActionTime < 320) return
 
-        // Sample 3 vertical lane corridors in the mid-lower lookahead zone (48% to 72% screen height)
-        val laneXs = intArrayOf((w * 0.25f).toInt(), (w * 0.50f).toInt(), (w * 0.75f).toInt())
-        val yStart = (h * 0.48f).toInt()
-        val yEnd = (h * 0.72f).toInt()
-        val yStep = ((yEnd - yStart) / 8).coerceAtLeast(1)
-
-        val signatures = IntArray(3)
-        val highContrastScores = IntArray(3)
-
-        for (lane in 0..2) {
-            var lumSum = 0
-            var edgeScore = 0
-            var lastLum = -1
-            val x = laneXs[lane]
-            var y = yStart
-            while (y <= yEnd) {
-                val pixel = bmp.getPixel(x, y)
-                val r = Color.red(pixel)
-                val g = Color.green(pixel)
-                val b = Color.blue(pixel)
-                val lum = (r * 3 + g * 6 + b) / 10
-                lumSum += lum
-                if (lastLum != -1) {
-                    edgeScore += abs(lum - lastLum)
-                }
-                // Detect bright red/yellow train fronts or barrier stripes
-                if ((r > 180 && g < 90 && b < 90) || (r > 200 && g > 170 && b < 70)) {
-                    edgeScore += 140
-                }
-                lastLum = lum
-                y += yStep
+        // 1. Detect static Menu / "Tap to Play" / Game Over screen by checking if center track motion stopped
+        var centerHash = 0
+        val sampleXs = intArrayOf((w * 0.30f).toInt(), (w * 0.50f).toInt(), (w * 0.70f).toInt())
+        val sampleYs = intArrayOf((h * 0.45f).toInt(), (h * 0.58f).toInt(), (h * 0.70f).toInt())
+        for (sx in sampleXs) {
+            for (sy in sampleYs) {
+                val p = bmp.getPixel(sx, sy)
+                centerHash = centerHash * 31 + ((Color.red(p) shr 4) shl 8) + ((Color.green(p) shr 4) shl 4) + (Color.blue(p) shr 4)
             }
-            signatures[lane] = lumSum
-            highContrastScores[lane] = edgeScore
         }
 
-        // First frame calibration
-        if (prevLaneSignatures[0] == 0 && prevLaneSignatures[1] == 0) {
-            prevLaneSignatures = signatures
+        if (abs(centerHash - prevCenterHash) < 25) {
+            stagnantFrameCount++
+        } else {
+            stagnantFrameCount = 0
+        }
+        prevCenterHash = centerHash
+
+        // If screen is static for ~1.1s (Menu, Tap to Play, or Save Me / Play Again), tap the Play button zone!
+        if (stagnantFrameCount >= 12 && (now - lastPlayTapTime > 2200L)) {
+            stagnantFrameCount = 0
+            lastPlayTapTime = now
+            currentLane = 1
+            for (i in 0..2) laneBaseLum[i] = -1f
+
+            // In Subway Surfers:
+            // - Lower-right green PLAY button sits around (0.72w, 0.84h)
+            // - Center "Tap to Play" / "Play Again" sits around (0.50w, 0.78h)
+            // Alternate taps between both hotspots so any menu state starts immediately
+            val tapLowerRight = ((now / 2200L) % 2L == 0L)
+            val tapX = if (tapLowerRight) w * 0.72f else w * 0.50f
+            val tapY = if (tapLowerRight) h * 0.84f else h * 0.78f
+            performTapAt(tapX, tapY)
             return
         }
 
-        val deltas = IntArray(3) { i ->
-            abs(signatures[i] - prevLaneSignatures[i]) + (highContrastScores[i] / 2)
-        }
-        prevLaneSignatures = signatures
+        // 2. Active Run Obstacle Avoidance (3 Lanes: Left=0, Center=1, Right=2)
+        // Perspective-corrected Subway Surfers track corridors in lookahead zone (44% to 74% height)
+        val laneTopX = floatArrayOf(w * 0.33f, w * 0.50f, w * 0.67f)
+        val laneBotX = floatArrayOf(w * 0.21f, w * 0.50f, w * 0.79f)
 
-        // Check if current lane has an approaching obstacle spike
-        val currentThreat = deltas[currentLane]
-        if (currentThreat > 420) {
-            // Find safest adjacent lane with lowest obstacle signature
-            val targetLane = when (currentLane) {
-                0 -> if (deltas[1] < 380) 1 else -1
-                2 -> if (deltas[1] < 380) 1 else -1
+        val yTop = (h * 0.44f).toInt()
+        val yMid = (h * 0.58f).toInt()
+        val yBot = (h * 0.74f).toInt()
+        val rows = 12
+        val yStep = ((yBot - yTop) / rows).coerceAtLeast(1)
+
+        val laneThreat = IntArray(3)
+        val highZoneThreat = IntArray(3) // Upper part of obstacle (tall train vs overhead barrier)
+        val lowZoneThreat = IntArray(3)  // Lower part of obstacle (low jumpable hurdle vs train front)
+
+        for (lane in 0..2) {
+            var totalDev = 0
+            var upperDev = 0
+            var lowerDev = 0
+            var rowIdx = 0
+            var y = yTop
+            while (y <= yBot && rowIdx < rows) {
+                val t = rowIdx.toFloat() / (rows - 1).coerceAtLeast(1)
+                val x = (laneTopX[lane] * (1f - t) + laneBotX[lane] * t).toInt().coerceIn(2, w - 3)
+
+                // Sample 3-pixel horizontal strip for noise immunity
+                var stripLum = 0
+                var trainColorBonus = 0
+                for (dx in -2..2 step 2) {
+                    val px = bmp.getPixel(x + dx, y)
+                    val r = Color.red(px)
+                    val g = Color.green(px)
+                    val b = Color.blue(px)
+                    stripLum += (r * 3 + g * 6 + b) / 10
+
+                    // Subway Surfers train & barrier colors: bright red/orange fronts, yellow/white hazard stripes, dark tunnel walls
+                    val isRedTrain = (r > 165 && g < 85 && b < 85)
+                    val isYellowHazard = (r > 195 && g > 165 && b < 75)
+                    val isBlueTrain = (b > 165 && r < 85 && g < 120)
+                    if (isRedTrain || isYellowHazard || isBlueTrain) {
+                        trainColorBonus += 35
+                    }
+                }
+                val avgLum = stripLum / 3f
+
+                if (laneBaseLum[lane] < 0f) {
+                    laneBaseLum[lane] = avgLum
+                }
+
+                val dev = abs(avgLum - laneBaseLum[lane]).toInt() + trainColorBonus
+                totalDev += dev
+                if (y < yMid) upperDev += dev else lowerDev += dev
+
+                // Slowly adapt baseline to lighting changes when deviation is small
+                if (dev < 38) {
+                    laneBaseLum[lane] = laneBaseLum[lane] * 0.92f + avgLum * 0.08f
+                }
+
+                y += yStep
+                rowIdx++
+            }
+            laneThreat[lane] = totalDev
+            highZoneThreat[lane] = upperDev
+            lowZoneThreat[lane] = lowerDev
+        }
+
+        // Cool-down between consecutive swipes (210ms allows crisp consecutive lane dodges)
+        if (now - lastActionTime < 210L) return
+
+        val dangerThreshold = 460
+        if (laneThreat[currentLane] > dangerThreshold) {
+            // Pick safest neighboring lane first
+            val bestAdjacent = when (currentLane) {
+                0 -> if (laneThreat[1] < dangerThreshold - 60) 1 else -1
+                2 -> if (laneThreat[1] < dangerThreshold - 60) 1 else -1
                 else -> {
-                    if (deltas[0] <= deltas[2] && deltas[0] < 380) 0
-                    else if (deltas[2] < 380) 2
-                    else -1
+                    val leftSafe = laneThreat[0] < dangerThreshold - 60
+                    val rightSafe = laneThreat[2] < dangerThreshold - 60
+                    when {
+                        leftSafe && rightSafe -> if (laneThreat[0] <= laneThreat[2]) 0 else 2
+                        leftSafe -> 0
+                        rightSafe -> 2
+                        else -> -1
+                    }
                 }
             }
 
             lastActionTime = now
             when {
-                targetLane != -1 && targetLane < currentLane -> {
-                    currentLane = targetLane
+                bestAdjacent != -1 && bestAdjacent < currentLane -> {
+                    currentLane = bestAdjacent
                     performSwipe("LEFT")
                 }
-                targetLane != -1 && targetLane > currentLane -> {
-                    currentLane = targetLane
+                bestAdjacent != -1 && bestAdjacent > currentLane -> {
+                    currentLane = bestAdjacent
                     performSwipe("RIGHT")
                 }
+                // If adjacent lanes are also blocked, check whether obstacle is high (roll DOWN) or low (jump UP)
+                highZoneThreat[currentLane] > lowZoneThreat[currentLane] * 1.45 -> {
+                    performSwipe("DOWN")
+                }
                 else -> {
-                    // All lanes blocked -> Jump over low barrier!
                     performSwipe("UP")
                 }
             }

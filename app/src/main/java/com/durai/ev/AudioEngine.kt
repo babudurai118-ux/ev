@@ -20,7 +20,8 @@ import kotlin.math.abs
 class AudioEngine(
     context: Context,
     private val scope: CoroutineScope,
-    private val onAudioChunkBase64: (String) -> Unit
+    private val onAudioChunkBase64: (String) -> Unit,
+    private val onSpeechEnded: () -> Unit
 ) {
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
@@ -42,7 +43,7 @@ class AudioEngine(
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.US
-                tts?.setSpeechRate(1.08f)
+                tts?.setSpeechRate(1.06f)
                 ttsReady = true
             }
         }
@@ -58,7 +59,7 @@ class AudioEngine(
         ).coerceAtLeast(3200)
 
         recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             inSampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -95,16 +96,23 @@ class AudioEngine(
         recordJob = scope.launch(Dispatchers.IO) {
             val buffer = ByteArray(2048)
             var hangOverFrames = 0
+            var wasSpeaking = false
+
             while (isActive) {
                 val read = recorder?.read(buffer, 0, buffer.size) ?: -1
                 if (read > 0 && !isMuted) {
                     if (hasSpeechEnergy(buffer, read)) {
-                        hangOverFrames = 15
+                        hangOverFrames = 14
+                        wasSpeaking = true
                     }
                     if (hangOverFrames > 0) {
                         hangOverFrames--
                         val b64 = Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
                         onAudioChunkBase64(b64)
+                    } else if (wasSpeaking) {
+                        // Signal end-of-speech turn to Gemini Live immediately so it responds without hanging!
+                        wasSpeaking = false
+                        onSpeechEnded()
                     }
                 }
             }
@@ -122,7 +130,7 @@ class AudioEngine(
             i += 2
         }
         val avg = if (samples > 0) sum / samples else 0
-        return avg > 90
+        return avg > 85
     }
 
     fun playPcmBase64(base64Audio: String) {
@@ -134,10 +142,14 @@ class AudioEngine(
         }
     }
 
+    fun speakDirect(text: String) {
+        if (!ttsReady || text.isBlank()) return
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ev_direct")
+    }
+
     fun speakFallbackIfSilent(text: String) {
         if (!ttsReady || text.isBlank()) return
-        // Only speak via local Android TTS if Gemini Live native audio hasn't played in the last 1.5s
-        if (System.currentTimeMillis() - lastLiveAudioTimestamp > 1500L) {
+        if (System.currentTimeMillis() - lastLiveAudioTimestamp > 1400L) {
             tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "ev_utterance")
         }
     }

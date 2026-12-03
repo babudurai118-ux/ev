@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/pillRoot"
-    android:layout_width="68dp"
-    android:layout_height="68dp"
+    android:layout_width="70dp"
+    android:layout_height="70dp"
     android:elevation="12dp">
 
     <ImageView
         android:id="@+id/ivPillImage"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:visibility="gone" />
+        android:scaleType="centerCrop" />
 
     <TextView
         android:id="@+id/tvPillLabel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
-        android:text="E.V"
-        android:textColor="#777777"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:text="BOT"
+        android:textColor="#00E676"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </FrameLayout>

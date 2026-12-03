@@ -67,18 +67,21 @@ class EVAccessibilityService : AccessibilityService() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         localArcadeEngine = LocalArcadeEngine(
             scope = serviceScope,
-            captureFrame = { captureScaledBitmap(360, 640) },
-            performSwipe = { dir -> performScroll(dir) },
-            performTapCenter = {
+            captureFrame = { captureScaledBitmap(270, 585) },
+            performSwipe = { dir -> performFastArcadeSwipe(dir) },
+            performTapAt = { x, y ->
+                // Convert scaled 270x585 coordinates back to real display pixels
                 val dm = resources.displayMetrics
-                performTap(dm.widthPixels / 2f, dm.heightPixels * 0.72f)
+                val realX = (x / 270f) * dm.widthPixels
+                val realY = (y / 585f) * dm.heightPixels
+                performTap(realX, realY)
             },
             onStateChange = { active, gameName ->
                 mainHandler.post {
                     refreshOrbAppearance()
                     if (active) {
-                        Toast.makeText(this, "E.V Local Reflex Bot: $gameName", Toast.LENGTH_SHORT).show()
-                        audioEngine?.speakFallbackIfSilent("Local reflex mode active for $gameName")
+                        Toast.makeText(this, "E.V Local Bot: $gameName", Toast.LENGTH_SHORT).show()
+                        audioEngine?.speakDirect("Auto play active for $gameName")
                     }
                 }
             }
@@ -104,7 +107,6 @@ class EVAccessibilityService : AccessibilityService() {
         val autoArcade = prefs.getBoolean("auto_arcade_bot", true)
 
         if (autoArcade && localArcadeEngine?.isFastArcadePackage(pkg) == true) {
-            // Switch automatically to zero-latency on-device reflex bot for Subway Surfers / Temple Run
             localArcadeEngine?.start(pkg)
         } else if (localArcadeEngine?.isRunning == true) {
             localArcadeEngine?.stop()
@@ -214,12 +216,20 @@ class EVAccessibilityService : AccessibilityService() {
         EVForegroundService.start(this)
 
         if (audioEngine == null) {
-            audioEngine = AudioEngine(this, serviceScope) { b64Audio ->
-                // Pause cloud audio streaming while local reflex bot is playing fast games to save tokens
-                if (localArcadeEngine?.isRunning != true) {
-                    liveClient?.sendAudioChunk(b64Audio)
+            audioEngine = AudioEngine(
+                context = this,
+                scope = serviceScope,
+                onAudioChunkBase64 = { b64Audio ->
+                    if (localArcadeEngine?.isRunning != true) {
+                        liveClient?.sendAudioChunk(b64Audio)
+                    }
+                },
+                onSpeechEnded = {
+                    if (localArcadeEngine?.isRunning != true) {
+                        liveClient?.sendAudioStreamEnd()
+                    }
                 }
-            }
+            )
         }
         audioEngine?.isMuted = false
         audioEngine?.start()
@@ -232,6 +242,7 @@ class EVAccessibilityService : AccessibilityService() {
                     mainHandler.post {
                         if (!silentToast) {
                             Toast.makeText(this, "E.V Live Ready", Toast.LENGTH_SHORT).show()
+                            audioEngine?.speakDirect("E.V online")
                         }
                     }
                 },
@@ -261,8 +272,11 @@ class EVAccessibilityService : AccessibilityService() {
             liveClient?.connect()
         }
 
-        if (currentForegroundPackage.isNotEmpty()) {
-            evaluateForegroundAppMode(currentForegroundPackage)
+        // Also check active window package immediately when unpaused inside a game!
+        val activePkg = rootInActiveWindow?.packageName?.toString() ?: currentForegroundPackage
+        if (activePkg.isNotEmpty() && activePkg != packageName) {
+            currentForegroundPackage = activePkg
+            evaluateForegroundAppMode(activePkg)
         }
     }
 
@@ -322,7 +336,6 @@ class EVAccessibilityService : AccessibilityService() {
     private fun dispatchTextCommand(cmd: String) {
         serviceScope.launch {
             val screenJson = UITreeParser.parseActiveWindow(rootInActiveWindow)
-            // If UI tree is empty (e.g. inside a game) or user asks what's on screen, attach screenshot automatically!
             val needsVision = screenJson == "[]" ||
                 cmd.contains("screen", ignoreCase = true) ||
                 cmd.contains("play", ignoreCase = true) ||
@@ -364,7 +377,7 @@ class EVAccessibilityService : AccessibilityService() {
                             result.put("screen_height", dm.heightPixels)
                             result.put("status", "Screenshot frame sent to your vision input. Analyze the board/screen and act.")
                         } else {
-                            result.put("error", "Screenshot unavailable")
+                            result.put("error", "Screenshot unavailable. Tell user to toggle E.V Accessibility OFF and ON once.")
                         }
                     }
                     "open_app" -> {
@@ -399,7 +412,6 @@ class EVAccessibilityService : AccessibilityService() {
                         if (sx >= 0 && sy >= 0 && ex >= 0 && ey >= 0) {
                             performDrag(sx.toFloat(), sy.toFloat(), ex.toFloat(), ey.toFloat(), dur)
                             delay(dur + 1200L)
-                            // Send updated post-shot frame for board games like Carrom
                             captureScreenshotJpegBase64()?.let { liveClient?.sendVisionFrame(it) }
                             result.put("dragged", true)
                         } else {
@@ -528,7 +540,7 @@ class EVAccessibilityService : AccessibilityService() {
 
     private fun performTap(x: Float, y: Float) {
         val path = Path().apply { moveTo(x, y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 50)
+        val stroke = GestureDescription.StrokeDescription(path, 0, 45)
         dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
@@ -538,6 +550,34 @@ class EVAccessibilityService : AccessibilityService() {
             lineTo(ex, ey)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    private fun performFastArcadeSwipe(direction: String) {
+        val dm = resources.displayMetrics
+        val cx = dm.widthPixels / 2f
+        val cy = dm.heightPixels * 0.62f
+        val path = Path()
+        when (direction) {
+            "UP" -> {
+                path.moveTo(cx, cy + 120f)
+                path.lineTo(cx, cy - 180f)
+            }
+            "DOWN" -> {
+                path.moveTo(cx, cy - 120f)
+                path.lineTo(cx, cy + 180f)
+            }
+            "LEFT" -> {
+                path.moveTo(cx + 140f, cy)
+                path.lineTo(cx - 140f, cy)
+            }
+            "RIGHT" -> {
+                path.moveTo(cx - 140f, cy)
+                path.lineTo(cx + 140f, cy)
+            }
+        }
+        // 55ms flick gesture for instant game response
+        val stroke = GestureDescription.StrokeDescription(path, 0, 55)
         dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 

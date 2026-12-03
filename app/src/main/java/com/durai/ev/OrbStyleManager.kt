@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.io.FileOutputStream
 
@@ -35,7 +36,7 @@ object OrbStyleManager {
 
     fun getOrbSizeDp(context: Context): Int {
         val prefs = context.getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
-        return prefs.getInt("orb_size_dp", 68).coerceIn(48, 112)
+        return prefs.getInt("orb_size_dp", 70).coerceIn(48, 112)
     }
 
     fun setOrbSizeDp(context: Context, dp: Int) {
@@ -124,7 +125,7 @@ object OrbStyleManager {
 
         val ringColor = when {
             isPaused -> Color.parseColor("#555555")
-            isLocalBotActive -> Color.parseColor("#00E676") // Neon Green for Local Reflex Bot
+            isLocalBotActive -> Color.parseColor("#00E676")
             isExecuting -> Color.parseColor("#FFB300")
             else -> Color.parseColor(preset.activeRingColor)
         }
@@ -142,25 +143,24 @@ object OrbStyleManager {
         }
         container.background = bg
 
-        val customBmp = loadCircularOrbBitmap(context)
-        if (customBmp != null) {
-            imageView.visibility = View.VISIBLE
-            imageView.setImageBitmap(customBmp)
-            imageView.alpha = if (isPaused) 0.45f else 1.0f
-            labelView.visibility = View.GONE
-        } else {
+        if (isLocalBotActive) {
             imageView.visibility = View.GONE
             labelView.visibility = View.VISIBLE
-            labelView.text = if (isLocalBotActive) "BOT" else "E.V"
-            labelView.textSize = (dp * 0.22f).coerceIn(12f, 22f)
-            labelView.setTextColor(
-                when {
-                    isPaused -> Color.parseColor("#777777")
-                    isLocalBotActive -> Color.parseColor("#00E676")
-                    isExecuting -> Color.parseColor("#FFB300")
-                    else -> Color.parseColor(preset.textColor)
-                }
-            )
+            labelView.text = "BOT"
+            labelView.textSize = (dp * 0.21f).coerceIn(12f, 20f)
+            labelView.setTextColor(Color.parseColor("#00E676"))
+            return
         }
+
+        labelView.visibility = View.GONE
+        imageView.visibility = View.VISIBLE
+        val customBmp = loadCircularOrbBitmap(context)
+        if (customBmp != null) {
+            imageView.setImageBitmap(customBmp)
+        } else {
+            // Render the built-in E.V Reactor Logo by default
+            imageView.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.ic_ev_logo_badge))
+        }
+        imageView.alpha = if (isPaused) 0.45f else 1.0f
     }
 }

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep Obsidian Core -->
+    <path
+        android:fillColor="#06090F"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Outer Reactor Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,14 A40,40 0 1,1 53.99,14 Z"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="3.5" />
+
+    <!-- Inner Segmented Arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,23 A31,31 0 0,1 85,54"
+        android:strokeColor="#00B0FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,85 A31,31 0 0,1 23,54"
+        android:strokeColor="#00B0FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+
+    <!-- Glowing Core Ring -->
+    <path
+        android:fillColor="#1400E5FF"
+        android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z"
+        android:strokeColor="#80D8FF"
+        android:strokeWidth="1.5" />
+
+    <!-- E Monogram -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,43 H49 V47 H38.5 V52 H47.5 V56 H38.5 V61 H49 V65 H34 Z" />
+
+    <!-- Center Energy Node -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M54,61 A2.5,2.5 0 1,1 53.99,61 Z" />
+
+    <!-- V Monogram -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M58,43 H62.5 L67.5,59.5 L72.5,43 H77 L69.5,65 H65.5 Z" />
+</vector>

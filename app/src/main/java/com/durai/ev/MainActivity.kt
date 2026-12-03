@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnClearOrbImage).setOnClickListener {
             OrbStyleManager.clearCustomImage(this)
-            Toast.makeText(this, "Reset to Default Orb", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Restored E.V Logo", Toast.LENGTH_SHORT).show()
             refreshOrbPreviewAndService()
         }
 
