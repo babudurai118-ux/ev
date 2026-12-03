@@ -6,7 +6,6 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Bundle
@@ -22,6 +21,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
@@ -34,8 +34,13 @@ import org.json.JSONObject
 
 class EVAccessibilityService : AccessibilityService() {
 
+    companion object {
+        var instance: EVAccessibilityService? = null
+    }
+
     private lateinit var windowManager: WindowManager
     private var pillView: View? = null
+    private var pillParams: WindowManager.LayoutParams? = null
     private var inputView: View? = null
 
     private var isPaused = true
@@ -49,6 +54,7 @@ class EVAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         showFloatingPill()
     }
@@ -67,6 +73,23 @@ class EVAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun refreshOrbAppearance() {
+        mainHandler.post {
+            val root = pillView ?: return@post
+            val iv = root.findViewById<ImageView>(R.id.ivPillImage)
+            val tv = root.findViewById<TextView>(R.id.tvPillLabel)
+            OrbStyleManager.applyStyle(
+                context = this,
+                container = root,
+                imageView = iv,
+                labelView = tv,
+                isPaused = isPaused,
+                isExecuting = isExecutingAction
+            )
+            pillParams?.let { windowManager.updateViewLayout(root, it) }
+        }
+    }
+
     private fun showFloatingPill() {
         if (pillView != null) return
         pillView = LayoutInflater.from(this).inflate(R.layout.overlay_pill, null)
@@ -82,6 +105,7 @@ class EVAccessibilityService : AccessibilityService() {
             x = 40
             y = 320
         }
+        pillParams = params
 
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -121,13 +145,17 @@ class EVAccessibilityService : AccessibilityService() {
         }
 
         windowManager.addView(pillView, params)
-        updatePillVisual()
+        refreshOrbAppearance()
     }
 
     private fun unpauseEV(silentToast: Boolean = false) {
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
-        val model = prefs.getString("gemini_model", "gemini-4-live").orEmpty()
+        var model = prefs.getString("gemini_model", "gemini-3.8-live").orEmpty()
+        if (model == "gemini-4-live") {
+            model = "gemini-3.8-live"
+            prefs.edit().putString("gemini_model", model).apply()
+        }
 
         if (apiKey.isEmpty()) {
             Toast.makeText(this, "Set Gemini API Key in E.V app first", Toast.LENGTH_SHORT).show()
@@ -135,7 +163,7 @@ class EVAccessibilityService : AccessibilityService() {
         }
 
         isPaused = false
-        updatePillVisual()
+        refreshOrbAppearance()
         EVForegroundService.start(this)
 
         if (audioEngine == null) {
@@ -150,9 +178,17 @@ class EVAccessibilityService : AccessibilityService() {
             liveClient = GeminiLiveClient(
                 apiKey = apiKey,
                 model = model,
+                onSetupComplete = {
+                    mainHandler.post {
+                        if (!silentToast) {
+                            Toast.makeText(this, "E.V Live Ready", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
                 onAudioOutput = { pcmB64 ->
                     audioEngine?.playPcmBase64(pcmB64)
                 },
+                onTextOutput = { _ -> },
                 onInterrupted = {
                     audioEngine?.clearPlaybackBuffer()
                 },
@@ -162,16 +198,12 @@ class EVAccessibilityService : AccessibilityService() {
                 onStatusChange = { connected, info ->
                     mainHandler.post {
                         if (!connected && !isPaused) {
-                            Toast.makeText(this, "E.V: $info", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "E.V: $info", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
             )
             liveClient?.connect()
-        }
-
-        if (!silentToast) {
-            Toast.makeText(this, "E.V Listening", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -184,20 +216,8 @@ class EVAccessibilityService : AccessibilityService() {
         liveClient?.disconnect()
         liveClient = null
         EVForegroundService.stop(this)
-        updatePillVisual()
+        refreshOrbAppearance()
         Toast.makeText(this, "E.V Paused", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun updatePillVisual() {
-        mainHandler.post {
-            val label = pillView?.findViewById<TextView>(R.id.tvPillLabel) ?: return@post
-            val color = when {
-                isPaused -> "#777777"
-                isExecutingAction -> "#FFB300"
-                else -> "#00E5FF"
-            }
-            label.setTextColor(Color.parseColor(color))
-        }
     }
 
     private fun showKeyboardInput() {
@@ -243,20 +263,16 @@ class EVAccessibilityService : AccessibilityService() {
         val screenJson = UITreeParser.parseActiveWindow(rootInActiveWindow)
         if (isPaused || liveClient?.isConnected != true) {
             unpauseEV(silentToast = true)
-            serviceScope.launch {
-                delay(1200)
-                liveClient?.sendTextCommand(cmd, screenJson)
-            }
-        } else {
-            liveClient?.sendTextCommand(cmd, screenJson)
         }
+        // Queues automatically if handshake is still completing, then flushes on setupComplete
+        liveClient?.sendTextCommand(cmd, screenJson)
     }
 
     private fun handleToolCall(callId: String, name: String, args: JSONObject) {
         if (isPaused) return
         serviceScope.launch {
             isExecutingAction = true
-            updatePillVisual()
+            refreshOrbAppearance()
 
             val result = JSONObject()
             try {
@@ -330,7 +346,7 @@ class EVAccessibilityService : AccessibilityService() {
 
             liveClient?.sendToolResponse(callId, name, result)
             isExecutingAction = false
-            updatePillVisual()
+            refreshOrbAppearance()
         }
     }
 
@@ -404,6 +420,7 @@ class EVAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        instance = null
         pauseEV()
         serviceScope.cancel()
         pillView?.let { windowManager.removeView(it) }

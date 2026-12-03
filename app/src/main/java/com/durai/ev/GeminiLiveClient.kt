@@ -6,14 +6,18 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 class GeminiLiveClient(
     private val apiKey: String,
     private val model: String,
+    private val onSetupComplete: () -> Unit,
     private val onAudioOutput: (String) -> Unit,
+    private val onTextOutput: (String) -> Unit,
     private val onInterrupted: () -> Unit,
     private val onToolCall: (id: String, name: String, args: JSONObject) -> Unit,
     private val onStatusChange: (connected: Boolean, info: String) -> Unit
@@ -26,6 +30,10 @@ class GeminiLiveClient(
     private var webSocket: WebSocket? = null
     var isConnected: Boolean = false
         private set
+    var isSetupDone: Boolean = false
+        private set
+
+    private val pendingQueue = mutableListOf<String>()
 
     fun connect() {
         disconnect()
@@ -36,20 +44,34 @@ class GeminiLiveClient(
             override fun onOpen(ws: WebSocket, response: Response) {
                 isConnected = true
                 sendSetupMessage(ws)
-                onStatusChange(true, "Connected to $model")
+                onStatusChange(true, "Handshaking with $model...")
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
                 handleServerMessage(text)
             }
 
+            override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                handleServerMessage(bytes.string(StandardCharsets.UTF_8))
+            }
+
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
                 isConnected = false
-                onStatusChange(false, "Closing: $reason")
+                isSetupDone = false
+                onStatusChange(false, "Closed ($code): $reason")
+            }
+
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                isConnected = false
+                isSetupDone = false
+                if (code != 1000) {
+                    onStatusChange(false, "Disconnected ($code): $reason")
+                }
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 isConnected = false
+                isSetupDone = false
                 Log.e("EV_LIVE", "WebSocket failure", t)
                 onStatusChange(false, "Error: ${t.message}")
             }
@@ -62,10 +84,10 @@ class GeminiLiveClient(
         )
 
         val sysPrompt = "You are E.V, an ultra-fast autonomous Android AI assistant running on the user's phone. " +
-            "When the user asks you to perform a device task, inspect the screen using get_screen_state, " +
+            "Respond naturally and concisely. When the user asks you to perform a device task, inspect the screen using get_screen_state, " +
             "then execute actions step by step using open_app, tap_coordinates, input_text, scroll_screen, or press_global. " +
             "Always verify the updated screen state after each action until the user's goal is completely finished, " +
-            "then give a concise spoken confirmation. Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
+            "then give a short spoken confirmation. Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
 
         val setupPayload = JSONObject().put(
             "setup",
@@ -74,6 +96,10 @@ class GeminiLiveClient(
                 .put(
                     "generationConfig",
                     JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+                )
+                .put(
+                    "outputAudioTranscription",
+                    JSONObject()
                 )
                 .put(
                     "systemInstruction",
@@ -169,8 +195,29 @@ class GeminiLiveClient(
             )
     }
 
+    private fun sendOrQueue(payload: String) {
+        if (isConnected && isSetupDone) {
+            webSocket?.send(payload)
+        } else {
+            synchronized(pendingQueue) {
+                if (pendingQueue.size < 10) {
+                    pendingQueue.add(payload)
+                }
+            }
+        }
+    }
+
+    private fun flushPendingQueue() {
+        synchronized(pendingQueue) {
+            for (msg in pendingQueue) {
+                webSocket?.send(msg)
+            }
+            pendingQueue.clear()
+        }
+    }
+
     fun sendAudioChunk(base64Pcm: String) {
-        if (!isConnected) return
+        if (!isConnected || !isSetupDone) return
         val msg = JSONObject().put(
             "realtimeInput",
             JSONObject().put(
@@ -184,8 +231,7 @@ class GeminiLiveClient(
     }
 
     fun sendTextCommand(text: String, screenJson: String) {
-        if (!isConnected) return
-        val combined = "User text command: $text\nCurrent UI elements: $screenJson"
+        val combined = "User request: $text\nVisible UI elements on screen: $screenJson"
         val msg = JSONObject().put(
             "clientContent",
             JSONObject()
@@ -199,7 +245,7 @@ class GeminiLiveClient(
                 )
                 .put("turnComplete", true)
         )
-        webSocket?.send(msg.toString())
+        sendOrQueue(msg.toString())
     }
 
     fun sendToolResponse(callId: String, functionName: String, resultJson: JSONObject) {
@@ -223,10 +269,30 @@ class GeminiLiveClient(
         try {
             val json = JSONObject(raw)
 
+            if (json.has("setupComplete")) {
+                isSetupDone = true
+                flushPendingQueue()
+                onSetupComplete()
+                onStatusChange(true, "E.V Live Ready ($model)")
+                return
+            }
+
+            if (json.has("error")) {
+                val errMsg = json.getJSONObject("error").optString("message", raw)
+                onStatusChange(false, "API Error: $errMsg")
+                return
+            }
+
             if (json.has("serverContent")) {
                 val sc = json.getJSONObject("serverContent")
                 if (sc.optBoolean("interrupted", false)) {
                     onInterrupted()
+                }
+                if (sc.has("outputTranscription")) {
+                    val transcript = sc.getJSONObject("outputTranscription").optString("text", "")
+                    if (transcript.isNotBlank()) {
+                        onTextOutput(transcript)
+                    }
                 }
                 if (sc.has("modelTurn")) {
                     val parts = sc.getJSONObject("modelTurn").optJSONArray("parts")
@@ -239,6 +305,9 @@ class GeminiLiveClient(
                                 if (mime.startsWith("audio/pcm")) {
                                     onAudioOutput(inline.getString("data"))
                                 }
+                            } else if (part.has("text")) {
+                                val txt = part.optString("text", "")
+                                if (txt.isNotBlank()) onTextOutput(txt)
                             }
                         }
                     }
@@ -264,6 +333,10 @@ class GeminiLiveClient(
 
     fun disconnect() {
         isConnected = false
+        isSetupDone = false
+        synchronized(pendingQueue) {
+            pendingQueue.clear()
+        }
         try {
             webSocket?.close(1000, "User paused")
         } catch (_: Exception) {

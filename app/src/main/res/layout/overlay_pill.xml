@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/pillRoot"
-    android:layout_width="54dp"
-    android:layout_height="54dp"
-    android:background="@drawable/bg_pill"
-    android:elevation="10dp">
+    android:layout_width="68dp"
+    android:layout_height="68dp"
+    android:elevation="12dp">
+
+    <ImageView
+        android:id="@+id/ivPillImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/tvPillLabel"
@@ -13,6 +19,6 @@
         android:gravity="center"
         android:text="E.V"
         android:textColor="#777777"
-        android:textSize="13sp"
+        android:textSize="15sp"
         android:textStyle="bold" />
 </FrameLayout>

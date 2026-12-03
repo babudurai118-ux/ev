@@ -14,9 +14,13 @@ import android.text.TextUtils
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -27,7 +31,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etApiKey: EditText
     private lateinit var spModel: Spinner
 
-    private val models = listOf("gemini-4-live", "gemini-3.8-live")
+    private lateinit var previewContainer: FrameLayout
+    private lateinit var ivOrbPreview: ImageView
+    private lateinit var tvOrbPreview: TextView
+    private lateinit var tvOrbSizeLabel: TextView
+    private lateinit var sbOrbSize: SeekBar
+
+    private val models = listOf(
+        "gemini-3.8-live",
+        "gemini-3.8-live-extended-thinking",
+        "gemini-2.5-flash-native-audio-preview-12-2025"
+    )
+
+    private val pickImageLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            if (OrbStyleManager.saveCustomImageFromUri(this, uri)) {
+                Toast.makeText(this, "Custom Orb Image Applied!", Toast.LENGTH_SHORT).show()
+                refreshOrbPreviewAndService()
+            } else {
+                Toast.makeText(this, "Failed to load image", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,12 +64,18 @@ class MainActivity : AppCompatActivity() {
         etApiKey = findViewById(R.id.etApiKey)
         spModel = findViewById(R.id.spModel)
 
+        previewContainer = findViewById(R.id.previewContainer)
+        ivOrbPreview = findViewById(R.id.ivOrbPreview)
+        tvOrbPreview = findViewById(R.id.tvOrbPreview)
+        tvOrbSizeLabel = findViewById(R.id.tvOrbSizeLabel)
+        sbOrbSize = findViewById(R.id.sbOrbSize)
+
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, models)
         spModel.adapter = adapter
 
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         etApiKey.setText(prefs.getString("gemini_api_key", ""))
-        val savedModel = prefs.getString("gemini_model", "gemini-4-live")
+        val savedModel = prefs.getString("gemini_model", "gemini-3.8-live")
         val modelIndex = models.indexOf(savedModel).coerceAtLeast(0)
         spModel.setSelection(modelIndex)
 
@@ -57,6 +90,52 @@ class MainActivity : AppCompatActivity() {
             updateStatus()
         }
 
+        // Orb Size Slider (48dp to 112dp, default 68dp)
+        val initialDp = OrbStyleManager.getOrbSizeDp(this)
+        sbOrbSize.progress = (initialDp - 48).coerceIn(0, 64)
+        tvOrbSizeLabel.text = "Orb Size: ${initialDp} dp"
+
+        sbOrbSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val dp = 48 + progress
+                tvOrbSizeLabel.text = "Orb Size: ${dp} dp"
+                OrbStyleManager.setOrbSizeDp(this@MainActivity, dp)
+                refreshOrbPreviewAndService()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        // Default Presets
+        findViewById<Button>(R.id.btnPresetCyber).setOnClickListener {
+            OrbStyleManager.setPreset(this, "cyber")
+            refreshOrbPreviewAndService()
+        }
+        findViewById<Button>(R.id.btnPresetCrimson).setOnClickListener {
+            OrbStyleManager.setPreset(this, "crimson")
+            refreshOrbPreviewAndService()
+        }
+        findViewById<Button>(R.id.btnPresetStark).setOnClickListener {
+            OrbStyleManager.setPreset(this, "stark")
+            refreshOrbPreviewAndService()
+        }
+        findViewById<Button>(R.id.btnPresetStealth).setOnClickListener {
+            OrbStyleManager.setPreset(this, "stealth")
+            refreshOrbPreviewAndService()
+        }
+
+        // Custom Image
+        findViewById<Button>(R.id.btnPickOrbImage).setOnClickListener {
+            pickImageLauncher.launch("image/*")
+        }
+        findViewById<Button>(R.id.btnClearOrbImage).setOnClickListener {
+            OrbStyleManager.clearCustomImage(this)
+            Toast.makeText(this, "Reset to Default Orb", Toast.LENGTH_SHORT).show()
+            refreshOrbPreviewAndService()
+        }
+
+        // Permissions
         findViewById<Button>(R.id.btnMicPerm).setOnClickListener {
             val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -79,18 +158,32 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnHyperOsSetup).setOnClickListener {
             applyHyperOsProtections()
         }
+
+        refreshOrbPreviewAndService()
     }
 
     override fun onResume() {
         super.onResume()
         updateStatus()
+        refreshOrbPreviewAndService()
+    }
+
+    private fun refreshOrbPreviewAndService() {
+        OrbStyleManager.applyStyle(
+            context = this,
+            container = previewContainer,
+            imageView = ivOrbPreview,
+            labelView = tvOrbPreview,
+            isPaused = false,
+            isExecuting = false
+        )
+        EVAccessibilityService.instance?.refreshOrbAppearance()
     }
 
     private fun applyHyperOsProtections() {
         try {
             val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "dumpsys deviceidle whitelist +$packageName"))
-            val exitCode = process.waitFor()
-            if (exitCode == 0) {
+            if (process.waitFor() == 0) {
                 Toast.makeText(this, "Root Doze Whitelist Applied!", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
@@ -119,7 +212,7 @@ class MainActivity : AppCompatActivity() {
         val accessEnabled = isAccessibilityEnabled()
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val hasKey = !prefs.getString("gemini_api_key", "").isNullOrEmpty()
-        val model = prefs.getString("gemini_model", "gemini-4-live")
+        val model = prefs.getString("gemini_model", "gemini-3.8-live")
 
         tvStatus.text = """
             Active Model: $model

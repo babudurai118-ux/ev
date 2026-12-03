@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000"
-    android:padding="20dp">
+    android:padding="18dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -22,15 +22,15 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:layout_marginBottom="18dp"
-            android:text="Powered by Gemini 4 Live • Single-tap Orb: Pause/Listen • Double-tap: Keyboard"
+            android:layout_marginBottom="14dp"
+            android:text="Single-tap Orb: Pause/Listen • Double-tap: Keyboard"
             android:textColor="#9AA0A6"
             android:textSize="12sp" />
 
         <EditText
             android:id="@+id/etApiKey"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:background="#121417"
             android:hint="Paste Gemini API Key (AIza...)"
             android:inputType="textPassword"
@@ -42,31 +42,185 @@
         <Spinner
             android:id="@+id/spModel"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
             android:background="#121417"
             android:paddingHorizontal="10dp" />
 
         <Button
             android:id="@+id/btnSaveKey"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
             android:backgroundTint="#00E5FF"
-            android:text="Save Configuration"
+            android:text="Save API &amp; Model"
             android:textColor="#000000"
             android:textStyle="bold" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginVertical="18dp"
+            android:layout_marginVertical="16dp"
+            android:background="#1F242A" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ORB CUSTOMIZATION"
+            android:textColor="#00E5FF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/previewContainer"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="#14181E">
+
+                <ImageView
+                    android:id="@+id/ivOrbPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop" />
+
+                <TextView
+                    android:id="@+id/tvOrbPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="E.V"
+                    android:textColor="#00E5FF"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvOrbSizeLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Orb Size: 68 dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sbOrbSize"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:max="64"
+                    android:progress="20" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Default Presets:"
+            android:textColor="#9AA0A6"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPresetCyber"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:backgroundTint="#0A1922"
+                android:text="Cyber"
+                android:textColor="#00E5FF"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnPresetCrimson"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#220A0E"
+                android:text="Spider"
+                android:textColor="#FF1744"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnPresetStark"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#221908"
+                android:text="Reactor"
+                android:textColor="#FFD54F"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnPresetStealth"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:backgroundTint="#161616"
+                android:text="AMOLED"
+                android:textColor="#E0E0E0"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPickOrbImage"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:backgroundTint="#181C20"
+                android:text="Pick Custom Image"
+                android:textColor="#00E5FF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnClearOrbImage"
+                android:layout_width="wrap_content"
+                android:layout_height="42dp"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="#181C20"
+                android:text="Reset Image"
+                android:textColor="#AAAAAA"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="16dp"
             android:background="#1F242A" />
 
         <Button
             android:id="@+id/btnMicPerm"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:backgroundTint="#181C20"
             android:text="1. Grant Microphone &amp; Notifications"
             android:textColor="#FFFFFF" />
@@ -74,7 +228,7 @@
         <Button
             android:id="@+id/btnBatteryPerm"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
             android:text="2. Disable Battery Restrictions"
@@ -83,16 +237,16 @@
         <Button
             android:id="@+id/btnAccessPerm"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
-            android:text="3. Enable E.V Accessibility &amp; Floating Orb"
+            android:text="3. Enable E.V Accessibility &amp; Orb"
             android:textColor="#FFFFFF" />
 
         <Button
             android:id="@+id/btnHyperOsSetup"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
             android:text="4. HyperOS Autostart &amp; Root Whitelist"
@@ -102,11 +256,11 @@
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="14dp"
             android:background="#0D1014"
             android:padding="12dp"
             android:text="Checking system status..."
             android:textColor="#E8EAED"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

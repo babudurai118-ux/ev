@@ -54,7 +54,7 @@ class AudioEngine(
         player = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -74,10 +74,15 @@ class AudioEngine(
 
         recordJob = scope.launch(Dispatchers.IO) {
             val buffer = ByteArray(2048)
+            var hangOverFrames = 0
             while (isActive) {
                 val read = recorder?.read(buffer, 0, buffer.size) ?: -1
                 if (read > 0 && !isMuted) {
                     if (hasSpeechEnergy(buffer, read)) {
+                        hangOverFrames = 14
+                    }
+                    if (hangOverFrames > 0) {
+                        hangOverFrames--
                         val b64 = Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
                         onAudioChunkBase64(b64)
                     }
@@ -97,7 +102,7 @@ class AudioEngine(
             i += 2
         }
         val avg = if (samples > 0) sum / samples else 0
-        return avg > 180
+        return avg > 95
     }
 
     fun playPcmBase64(base64Audio: String) {
