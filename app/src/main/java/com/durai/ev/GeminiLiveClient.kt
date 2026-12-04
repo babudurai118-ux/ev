@@ -336,8 +336,7 @@ class GeminiLiveClient(
                 )
             )
         }
-        val combined = "User request: $text
-Visible UI elements: $screenJson"
+        val combined = "User request: $text\nVisible UI elements: $screenJson"
         parts.put(JSONObject().put("text", combined))
 
         val msg = JSONObject().put(
