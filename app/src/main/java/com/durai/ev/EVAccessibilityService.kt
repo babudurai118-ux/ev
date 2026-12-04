@@ -455,7 +455,7 @@ class EVAccessibilityService : AccessibilityService() {
         liveClient = null
         EVForegroundService.stop(this)
         refreshOrbAppearance()
-        Toast.makeText(this, "E.V Paused (Say "Hey E.V" to wake)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "E.V Paused (Say Hey E.V to wake)", Toast.LENGTH_SHORT).show()
         syncWakeWordState()
     }
 

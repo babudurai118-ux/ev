@@ -256,7 +256,7 @@ class MainActivity : AppCompatActivity() {
             Microphone: ${if (micGranted) "GRANTED" else "MISSING"}
             Call Answer/Decline: ${if (callGranted) "GRANTED" else "MISSING"}
             Battery Unrestricted: ${if (batteryExempt) "ENABLED" else "RESTRICTED"}
-            Accessibility & Hey E.V: ${if (accessEnabled) "LIVE (Say "Hey E.V" when orb is gray)" else "DISABLED"}
+            Accessibility & Hey E.V: ${if (accessEnabled) "LIVE (Say Hey E.V when orb is gray)" else "DISABLED"}
             Memory File: $memStats
         """.trimIndent()
     }

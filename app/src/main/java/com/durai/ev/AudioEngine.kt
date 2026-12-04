@@ -150,7 +150,7 @@ class AudioEngine(
 
     fun playWakeChime() {
         try {
-            val tg = ToneGenerator(AudioManager.STREAM_ASSISTANT, 75)
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
             tg.startTone(ToneGenerator.TONE_PROP_BEEP, 110)
             scope.launch(Dispatchers.IO) {
                 kotlinx.coroutines.delay(180)
