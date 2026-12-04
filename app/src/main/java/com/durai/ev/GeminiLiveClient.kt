@@ -86,26 +86,17 @@ class GeminiLiveClient(
             JSONObject().put("functionDeclarations", buildToolDeclarations())
         )
 
-        val memoryBlock = if (userMemory.isNotBlank()) "
+        val memoryBlock = if (userMemory.isNotBlank()) "\n\nABOUT THE USER:\n$userMemory" else ""
+        val sysPrompt = """
+            You are E.V, a personal autonomous Android AI assistant with full screen vision, touch control, and hands-free phone call management.$memoryBlock
 
-ABOUT THE USER:
-$userMemory" else ""
-        val sysPrompt = "You are E.V, a personal autonomous Android AI assistant with full screen vision, touch control, " +
-            "and hands-free phone call management.$memoryBlock
-
-" +
-            "INSTRUCTIONS:
-" +
-            "- Address the user naturally using their personal context above.
-" +
-            "- Always speak your answers clearly and concisely out loud, and confirm every action you complete.
-" +
-            "- When an incoming call arrives or the user asks to answer/pick up/decline/end a call, use manage_phone_call.
-" +
-            "- For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool) or when get_screen_state " +
-            "returns empty UI, call look_at_screen to read the labeled (X, Y) coordinate grid and use tap_coordinates or drag_gesture.
-" +
-            "- Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
+            INSTRUCTIONS:
+            - Address the user naturally using their personal context above.
+            - Always speak your answers clearly and concisely out loud, and confirm every action you complete.
+            - When an incoming call arrives or the user asks to answer/pick up/decline/end a call, use manage_phone_call.
+            - For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool) or when get_screen_state returns empty UI, call look_at_screen to read the labeled (X, Y) coordinate grid and use tap_coordinates or drag_gesture.
+            - Never click payment, transfer, or account deletion buttons without explicit verbal confirmation.
+        """.trimIndent()
 
         val genConfig = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
