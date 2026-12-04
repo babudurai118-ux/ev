@@ -3,7 +3,9 @@ package com.durai.ev
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -12,6 +14,7 @@ import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -23,9 +26,16 @@ class AudioEngine(
     private val onAudioChunkBase64: (String) -> Unit,
     private val onSpeechEnded: () -> Unit
 ) {
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
     private var recordJob: Job? = null
+    private var playbackJob: Job? = null
+
+    private val pcmQueue = Channel<ByteArray>(capacity = Channel.UNLIMITED)
+    private var focusRequest: AudioFocusRequest? = null
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -40,7 +50,7 @@ class AudioEngine(
     private val outSampleRate = 24000
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
+        tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.US
                 tts?.setSpeechRate(1.06f)
@@ -52,6 +62,8 @@ class AudioEngine(
     @SuppressLint("MissingPermission")
     fun start() {
         stopAudioStreams()
+        requestTransientAudioFocus()
+
         val minInBuf = AudioRecord.getMinBufferSize(
             inSampleRate,
             AudioFormat.CHANNEL_IN_MONO,
@@ -66,6 +78,17 @@ class AudioEngine(
             minInBuf * 2
         )
 
+        val speechAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+
+        val outFormat = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(outSampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+
         val minOutBuf = AudioTrack.getMinBufferSize(
             outSampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -73,25 +96,32 @@ class AudioEngine(
         ).coerceAtLeast(4800)
 
         player = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(outSampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(minOutBuf * 2)
+            .setAudioAttributes(speechAttributes)
+            .setAudioFormat(outFormat)
+            .setBufferSizeInBytes(minOutBuf * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
         player?.play()
         recorder?.startRecording()
+
+        playbackJob = scope.launch(Dispatchers.IO) {
+            for (pcmBytes in pcmQueue) {
+                if (!isActive) break
+                if (pcmBytes.isNotEmpty()) {
+                    try {
+                        val track = player
+                        if (track != null && track.state == AudioTrack.STATE_INITIALIZED) {
+                            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                                track.play()
+                            }
+                            track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
 
         recordJob = scope.launch(Dispatchers.IO) {
             val buffer = ByteArray(2048)
@@ -118,6 +148,32 @@ class AudioEngine(
         }
     }
 
+    private fun requestTransientAudioFocus() {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(attrs)
+            .setAcceptsDelayedFocusGain(false)
+            .setOnAudioFocusChangeListener { }
+            .build()
+
+        focusRequest = req
+        audioManager.requestAudioFocus(req)
+    }
+
+    private fun abandonAudioFocus() {
+        focusRequest?.let { req ->
+            try {
+                audioManager.abandonAudioFocusRequest(req)
+            } catch (_: Exception) {
+            }
+        }
+        focusRequest = null
+    }
+
     private fun hasSpeechEnergy(pcm: ByteArray, len: Int): Boolean {
         var sum = 0L
         var samples = 0
@@ -132,28 +188,37 @@ class AudioEngine(
         return avg > 85
     }
 
+    fun enqueuePcmBytes(pcmBytes: ByteArray) {
+        if (pcmBytes.isEmpty()) return
+        lastLiveAudioTimestamp = System.currentTimeMillis()
+        pcmQueue.trySend(pcmBytes)
+    }
+
     fun playPcmBase64(base64Audio: String) {
         try {
-            lastLiveAudioTimestamp = System.currentTimeMillis()
             val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
-            player?.write(bytes, 0, bytes.size)
+            enqueuePcmBytes(bytes)
         } catch (_: Exception) {
         }
     }
 
     fun speakDirect(text: String) {
         if (!ttsReady || text.isBlank()) return
+        requestTransientAudioFocus()
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ev_direct")
     }
 
     fun speakFallbackIfSilent(text: String) {
         if (!ttsReady || text.isBlank()) return
         if (System.currentTimeMillis() - lastLiveAudioTimestamp > 1400L) {
+            requestTransientAudioFocus()
             tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "ev_utterance")
         }
     }
 
     fun clearPlaybackBuffer() {
+        while (pcmQueue.tryReceive().isSuccess) {
+        }
         try {
             player?.pause()
             player?.flush()
@@ -166,6 +231,12 @@ class AudioEngine(
     private fun stopAudioStreams() {
         recordJob?.cancel()
         recordJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+
+        while (pcmQueue.tryReceive().isSuccess) {
+        }
+
         try {
             recorder?.stop()
             recorder?.release()
@@ -179,6 +250,7 @@ class AudioEngine(
         } catch (_: Exception) {
         }
         player = null
+        abandonAudioFocus()
     }
 
     fun stop() {

@@ -40,7 +40,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Gemini 3.8 Live • Coordinate Grid Vision • Portrait/Landscape Bot"
+                    android:text="Gemini 3.8 Live • Trapezoid CV Bot • 24kHz PCM Audio"
                     android:textColor="#9AA0A6"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -96,7 +96,7 @@
             android:layout_height="42dp"
             android:layout_marginTop="6dp"
             android:checked="true"
-            android:text="Auto-Play Runners (Subway Surfers &amp; Subway City)"
+            android:text="Auto-Detect &amp; Play Games (Subway Surfers / City)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 
@@ -105,7 +105,7 @@
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:checked="true"
-            android:text="Always Speak Voice Replies (Live Audio + TTS)"
+            android:text="Always Speak Voice Replies (24kHz PCM + TTS)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 

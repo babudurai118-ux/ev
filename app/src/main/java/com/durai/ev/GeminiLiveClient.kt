@@ -1,5 +1,6 @@
 package com.durai.ev
 
+import android.util.Base64
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -9,14 +10,13 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 
 class GeminiLiveClient(
     private val apiKey: String,
     private val model: String,
     private val onSetupComplete: () -> Unit,
-    private val onAudioOutput: (String) -> Unit,
+    private val onAudioBytesOutput: (ByteArray) -> Unit,
     private val onTextOutput: (String, Boolean) -> Unit,
     private val onInterrupted: () -> Unit,
     private val onToolCall: (id: String, name: String, args: JSONObject) -> Unit,
@@ -53,7 +53,7 @@ class GeminiLiveClient(
             }
 
             override fun onMessage(ws: WebSocket, bytes: ByteString) {
-                handleServerMessage(bytes.string(StandardCharsets.UTF_8))
+                handleServerMessage(bytes.utf8())
             }
 
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
@@ -377,8 +377,10 @@ class GeminiLiveClient(
                             if (part.has("inlineData")) {
                                 val inline = part.getJSONObject("inlineData")
                                 val mime = inline.optString("mimeType", "")
-                                if (mime.startsWith("audio/pcm")) {
-                                    onAudioOutput(inline.getString("data"))
+                                val dataB64 = inline.optString("data", "")
+                                if (dataB64.isNotEmpty() && (mime.startsWith("audio/pcm") || mime.startsWith("audio/"))) {
+                                    val rawPcmBytes = Base64.decode(dataB64, Base64.DEFAULT)
+                                    onAudioBytesOutput(rawPcmBytes)
                                 }
                             } else if (part.has("text")) {
                                 val txt = part.optString("text", "")

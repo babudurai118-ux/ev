@@ -33,13 +33,17 @@ import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 class EVAccessibilityService : AccessibilityService() {
@@ -57,8 +61,11 @@ class EVAccessibilityService : AccessibilityService() {
     private var isExecutingAction = false
     private var currentForegroundPackage = ""
 
+    private val isSwiping = AtomicBoolean(false)
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var foregroundPollerJob: Job? = null
 
     private var liveClient: GeminiLiveClient? = null
     private var audioEngine: AudioEngine? = null
@@ -68,48 +75,73 @@ class EVAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
         localArcadeEngine = LocalArcadeEngine(
             scope = serviceScope,
-            captureFrame = { captureAspectAwareBitmap(320) },
+            captureFrame = { captureFastArcadeBitmap() },
             performSwipe = { dir -> performFastArcadeSwipe(dir) },
             performNormTap = { normX, normY ->
                 val dm = resources.displayMetrics
                 performTap(normX * dm.widthPixels, normY * dm.heightPixels)
             },
+            isGestureBusy = { isSwiping.get() },
             onStateChange = { active, gameName ->
                 mainHandler.post {
                     refreshOrbAppearance()
                     if (active) {
-                        Toast.makeText(this, "E.V Local Bot: $gameName", Toast.LENGTH_SHORT).show()
-                        audioEngine?.speakDirect("Auto play active for $gameName")
+                        Toast.makeText(this, "E.V Bot Mode: $gameName", Toast.LENGTH_SHORT).show()
+                        audioEngine?.speakDirect("Bot mode active for $gameName")
                     }
                 }
             }
         )
+
         showFloatingPill()
+        startForegroundWindowPoller()
+    }
+
+    private fun startForegroundWindowPoller() {
+        foregroundPollerJob?.cancel()
+        foregroundPollerJob = serviceScope.launch(Dispatchers.Main) {
+            while (isActive) {
+                val root = rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (pkg.isNotEmpty() && pkg != packageName && pkg != "com.android.systemui") {
+                    currentForegroundPackage = pkg
+                    evaluateForegroundAppMode(pkg, root.childCount)
+                }
+                delay(1200L)
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "com.android.systemui") return
+        val childCount = rootInActiveWindow?.childCount ?: 0
         if (pkg != currentForegroundPackage) {
             currentForegroundPackage = pkg
-            evaluateForegroundAppMode(pkg)
         }
+        evaluateForegroundAppMode(pkg, childCount)
     }
 
-    private fun evaluateForegroundAppMode(pkg: String) {
+    private fun evaluateForegroundAppMode(pkg: String, rootChildCount: Int) {
         if (isPaused) {
             localArcadeEngine?.stop()
             return
         }
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val autoArcade = prefs.getBoolean("auto_arcade_bot", true)
+        val engine = localArcadeEngine ?: return
 
-        if (autoArcade && localArcadeEngine?.isFastArcadePackage(pkg) == true) {
-            localArcadeEngine?.start(pkg)
-        } else if (localArcadeEngine?.isRunning == true) {
-            localArcadeEngine?.stop()
+        val isGame = autoArcade && engine.isGamePackage(this, pkg, packageName, rootChildCount)
+        if (isGame) {
+            if (!engine.isRunning) {
+                val displayName = engine.getGameDisplayName(this, pkg)
+                engine.start(displayName)
+            }
+        } else if (engine.isRunning) {
+            engine.stop()
             refreshOrbAppearance()
         }
     }
@@ -216,6 +248,7 @@ class EVAccessibilityService : AccessibilityService() {
         }
 
         isPaused = false
+        isSwiping.set(false)
         refreshOrbAppearance()
         EVForegroundService.start(this)
 
@@ -250,8 +283,8 @@ class EVAccessibilityService : AccessibilityService() {
                         }
                     }
                 },
-                onAudioOutput = { pcmB64 ->
-                    audioEngine?.playPcmBase64(pcmB64)
+                onAudioBytesOutput = { rawPcmBytes ->
+                    audioEngine?.enqueuePcmBytes(rawPcmBytes)
                 },
                 onTextOutput = { fullReply, isTurnEnd ->
                     val forceVoice = prefs.getBoolean("force_voice_reply", true)
@@ -276,16 +309,18 @@ class EVAccessibilityService : AccessibilityService() {
             liveClient?.connect()
         }
 
-        val activePkg = rootInActiveWindow?.packageName?.toString() ?: currentForegroundPackage
+        val root = rootInActiveWindow
+        val activePkg = root?.packageName?.toString() ?: currentForegroundPackage
         if (activePkg.isNotEmpty() && activePkg != packageName) {
             currentForegroundPackage = activePkg
-            evaluateForegroundAppMode(activePkg)
+            evaluateForegroundAppMode(activePkg, root?.childCount ?: 0)
         }
     }
 
     private fun pauseEV() {
         isPaused = true
         isExecutingAction = false
+        isSwiping.set(false)
         localArcadeEngine?.stop()
         audioEngine?.isMuted = true
         audioEngine?.stop()
@@ -467,10 +502,49 @@ class EVAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Captures a screenshot preserving the device's current portrait or landscape orientation
-     * so Subway City (landscape) and Subway Surfers (portrait) never get squished.
-     */
+    private suspend fun captureFastArcadeBitmap(): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val hwBufferAndSpace = suspendCancellableCoroutine<Pair<android.hardware.HardwareBuffer, android.graphics.ColorSpace?>?> { cont ->
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            if (cont.isActive) {
+                                cont.resume(Pair(screenshot.hardwareBuffer, screenshot.colorSpace))
+                            } else {
+                                screenshot.hardwareBuffer.close()
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                )
+            } catch (_: Exception) {
+                if (cont.isActive) cont.resume(null)
+            }
+        } ?: return null
+
+        return withContext(Dispatchers.Default) {
+            val (hb, cs) = hwBufferAndSpace
+            val hwBmp = Bitmap.wrapHardwareBuffer(hb, cs)
+            hb.close()
+            if (hwBmp == null) return@withContext null
+            val softBmp = hwBmp.copy(Bitmap.Config.ARGB_8888, false)
+            hwBmp.recycle()
+
+            val isLandscape = softBmp.width > softBmp.height
+            val targetW = if (isLandscape) 256 else 144
+            val targetH = if (isLandscape) 144 else 256
+            val scaled = Bitmap.createScaledBitmap(softBmp, targetW, targetH, false)
+            if (scaled != softBmp) softBmp.recycle()
+            scaled
+        }
+    }
+
     private suspend fun captureAspectAwareBitmap(shortEdgePx: Int): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return suspendCancellableCoroutine { cont ->
@@ -511,10 +585,6 @@ class EVAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Draws a crisp, real-pixel coordinate grid onto the screenshot sent to Gemini Live
-     * so Carrom Disc Pool shots hit the exact striker & pocket pixel coordinates.
-     */
     private suspend fun captureGriddedScreenshotJpegBase64(): String? {
         val rawBmp = captureAspectAwareBitmap(640) ?: return null
         val dm = resources.displayMetrics
@@ -541,7 +611,6 @@ class EVAccessibilityService : AccessibilityService() {
             isFakeBoldText = true
         }
 
-        // Draw 5x5 real-pixel coordinate grid markers
         for (i in 1..4) {
             val gx = (w * i) / 5f
             val realX = (realW * i) / 5
@@ -616,21 +685,50 @@ class EVAccessibilityService : AccessibilityService() {
     }
 
     private fun performTap(x: Float, y: Float) {
+        if (!isSwiping.compareAndSet(false, true)) return
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 45)
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val dispatched = dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    isSwiping.set(false)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    isSwiping.set(false)
+                }
+            },
+            mainHandler
+        )
+        if (!dispatched) isSwiping.set(false)
     }
 
     private fun performDrag(sx: Float, sy: Float, ex: Float, ey: Float, durationMs: Long) {
+        if (!isSwiping.compareAndSet(false, true)) return
         val path = Path().apply {
             moveTo(sx, sy)
             lineTo(ex, ey)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val dispatched = dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    isSwiping.set(false)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    isSwiping.set(false)
+                }
+            },
+            mainHandler
+        )
+        if (!dispatched) isSwiping.set(false)
     }
 
     private fun performFastArcadeSwipe(direction: String) {
+        if (!isSwiping.compareAndSet(false, true)) return
         val dm = resources.displayMetrics
         val cx = dm.widthPixels / 2f
         val cy = dm.heightPixels * 0.60f
@@ -652,9 +750,27 @@ class EVAccessibilityService : AccessibilityService() {
                 path.moveTo(cx - 140f, cy)
                 path.lineTo(cx + 140f, cy)
             }
+            else -> {
+                isSwiping.set(false)
+                return
+            }
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 55)
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+
+        val stroke = GestureDescription.StrokeDescription(path, 0, 55L)
+        val dispatched = dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    isSwiping.set(false)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    isSwiping.set(false)
+                }
+            },
+            mainHandler
+        )
+        if (!dispatched) isSwiping.set(false)
     }
 
     private fun performScroll(direction: String) {
@@ -696,6 +812,7 @@ class EVAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         instance = null
+        foregroundPollerJob?.cancel()
         pauseEV()
         audioEngine?.shutdown()
         serviceScope.cancel()
