@@ -8,10 +8,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Persistent on-device memory store (ev_memory.json) that saves user profile facts,
- * facts learned during conversations via Gemini tool calls, and recent interaction logs.
- */
 object MemoryManager {
 
     private const val FILE_NAME = "ev_memory.json"
@@ -74,7 +70,6 @@ object MemoryManager {
         val root = loadRoot(context)
         val facts = root.optJSONArray("facts") ?: JSONArray()
 
-        // Avoid duplicate facts
         for (i in 0 until facts.length()) {
             val existing = facts.optJSONObject(i)?.optString("fact", "").orEmpty()
             if (existing.equals(cleanFact, ignoreCase = true)) return
@@ -87,7 +82,6 @@ object MemoryManager {
         }
         facts.put(entry)
 
-        // Cap at 80 learned facts to keep token footprint tiny
         val trimmed = JSONArray()
         val start = (facts.length() - 80).coerceAtLeast(0)
         for (i in start until facts.length()) {
@@ -113,7 +107,6 @@ object MemoryManager {
         }
         logs.put(entry)
 
-        // Keep last 25 interactions
         val trimmed = JSONArray()
         val start = (logs.length() - 25).coerceAtLeast(0)
         for (i in start until logs.length()) {
@@ -142,47 +135,41 @@ object MemoryManager {
     @Synchronized
     fun buildContextForPrompt(context: Context): String {
         val root = loadRoot(context)
-        val sb = StringBuilder()
-        val profile = root.optString("profile", DEFAULT_PROFILE).trim()
-        if (profile.isNotEmpty()) {
-            sb.append("USER PROFILE:
-").append(profile).append("
-
-")
-        }
-
-        val facts = root.optJSONArray("facts") ?: JSONArray()
-        if (facts.length() > 0) {
-            sb.append("LEARNED FACTS ABOUT USER:
-")
-            val start = (facts.length() - 25).coerceAtLeast(0)
-            for (i in start until facts.length()) {
-                val obj = facts.optJSONObject(i) ?: continue
-                sb.append("- [").append(obj.optString("cat", "note")).append("] ")
-                    .append(obj.optString("fact", "")).append("
-")
+        return buildString {
+            val profile = root.optString("profile", DEFAULT_PROFILE).trim()
+            if (profile.isNotEmpty()) {
+                appendLine("USER PROFILE:")
+                appendLine(profile)
+                appendLine()
             }
-            sb.append("
-")
-        }
 
-        val logs = root.optJSONArray("interactions") ?: JSONArray()
-        if (logs.length() > 0) {
-            sb.append("RECENT INTERACTIONS:
-")
-            val start = (logs.length() - 8).coerceAtLeast(0)
-            for (i in start until logs.length()) {
-                val obj = logs.optJSONObject(i) ?: continue
-                sb.append("- (").append(obj.optString("time", "")).append(") ")
-                val u = obj.optString("user", "")
-                val e = obj.optString("ev", "")
-                if (u.isNotEmpty()) sb.append("User: ").append(u).append(" | ")
-                if (e.isNotEmpty()) sb.append("E.V: ").append(e)
-                sb.append("
-")
+            val facts = root.optJSONArray("facts") ?: JSONArray()
+            if (facts.length() > 0) {
+                appendLine("LEARNED FACTS ABOUT USER:")
+                val start = (facts.length() - 25).coerceAtLeast(0)
+                for (i in start until facts.length()) {
+                    val obj = facts.optJSONObject(i) ?: continue
+                    append("- [").append(obj.optString("cat", "note")).append("] ")
+                    appendLine(obj.optString("fact", ""))
+                }
+                appendLine()
             }
-        }
-        return sb.toString().trim()
+
+            val logs = root.optJSONArray("interactions") ?: JSONArray()
+            if (logs.length() > 0) {
+                appendLine("RECENT INTERACTIONS:")
+                val start = (logs.length() - 8).coerceAtLeast(0)
+                for (i in start until logs.length()) {
+                    val obj = logs.optJSONObject(i) ?: continue
+                    append("- (").append(obj.optString("time", "")).append(") ")
+                    val u = obj.optString("user", "")
+                    val e = obj.optString("ev", "")
+                    if (u.isNotEmpty()) append("User: ").append(u).append(" | ")
+                    if (e.isNotEmpty()) append("E.V: ").append(e)
+                    appendLine()
+                }
+            }
+        }.trim()
     }
 
     private fun nowStamp(): String {
