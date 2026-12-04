@@ -27,7 +27,7 @@ class LocalArcadeEngine(
     var isRunning: Boolean = false
         private set
 
-    private var currentLane = 1 // 0 = Left, 1 = Center, 2 = Right
+    private var currentLane = 1
     private var lastLaneSwitchTime = 0L
     private var lastVerticalActionTime = 0L
     private var lastPlayTapTime = 0L
@@ -125,7 +125,6 @@ class LocalArcadeEngine(
         val isLandscape = w > h
         val now = System.currentTimeMillis()
 
-        // 1. Auto-detect Menu / "Tap to Play" / Game Over screen
         var centerHash = 0
         val sampleXs = intArrayOf((w * 0.32f).toInt(), (w * 0.50f).toInt(), (w * 0.68f).toInt())
         val sampleYs = intArrayOf((h * 0.44f).toInt(), (h * 0.58f).toInt(), (h * 0.70f).toInt())
@@ -160,9 +159,6 @@ class LocalArcadeEngine(
             return
         }
 
-        // 2. Perspective-Adjusted Trapezoid Lane Scanning
-        // Horizon (y = 0.42h): tracks at 0.36w / 0.50w / 0.64w
-        // Player zone (y = 0.78h): tracks at 0.20w / 0.50w / 0.80w
         val horizonX = if (isLandscape) {
             floatArrayOf(w * 0.40f, w * 0.50f, w * 0.60f)
         } else {
@@ -179,11 +175,11 @@ class LocalArcadeEngine(
         val rows = 18
         val yStep = ((yEnd - yStart) / rows).coerceAtLeast(1)
 
-        val fullTrainScore = IntArray(3)   // 0.48h .. 0.74h
-        val lowBarrierScore = IntArray(3)  // 0.68h .. 0.76h
-        val clearAboveScore = IntArray(3)  // 0.46h .. 0.58h
-        val highBarrierScore = IntArray(3) // 0.52h .. 0.62h
-        val clearFloorScore = IntArray(3)  // 0.70h .. 0.76h
+        val fullTrainScore = IntArray(3)
+        val lowBarrierScore = IntArray(3)
+        val clearAboveScore = IntArray(3)
+        val highBarrierScore = IntArray(3)
+        val clearFloorScore = IntArray(3)
         val laneClearance = IntArray(3)
 
         for (lane in 0..2) {

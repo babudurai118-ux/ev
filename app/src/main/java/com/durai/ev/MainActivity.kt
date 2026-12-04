@@ -28,9 +28,17 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        const val DEFAULT_USER_MEMORY =
+            "User's name is Durai Babu (call him Durai), 16 years old, Class 12 CS student living in Chennai, India. " +
+            "He builds ESP32/Arduino robotics and AI projects, uses a rooted POCO X7 Pro (HyperOS), and prefers direct, no-sugarcoating answers."
+    }
+
     private lateinit var tvStatus: TextView
     private lateinit var etApiKey: EditText
+    private lateinit var etUserMemory: EditText
     private lateinit var spModel: Spinner
+    private lateinit var swWakeWord: Switch
     private lateinit var swAutoArcade: Switch
     private lateinit var swForceVoice: Switch
 
@@ -65,7 +73,9 @@ class MainActivity : AppCompatActivity() {
 
         tvStatus = findViewById(R.id.tvStatus)
         etApiKey = findViewById(R.id.etApiKey)
+        etUserMemory = findViewById(R.id.etUserMemory)
         spModel = findViewById(R.id.spModel)
+        swWakeWord = findViewById(R.id.swWakeWord)
         swAutoArcade = findViewById(R.id.swAutoArcade)
         swForceVoice = findViewById(R.id.swForceVoice)
 
@@ -80,6 +90,7 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         etApiKey.setText(prefs.getString("gemini_api_key", ""))
+        etUserMemory.setText(prefs.getString("user_memory", DEFAULT_USER_MEMORY))
 
         var savedModel = prefs.getString("gemini_model", "gemini-3.8-live") ?: "gemini-3.8-live"
         if (!models.contains(savedModel)) {
@@ -88,9 +99,14 @@ class MainActivity : AppCompatActivity() {
         }
         spModel.setSelection(models.indexOf(savedModel).coerceAtLeast(0))
 
+        swWakeWord.isChecked = prefs.getBoolean("hey_ev_wakeup", true)
         swAutoArcade.isChecked = prefs.getBoolean("auto_arcade_bot", true)
         swForceVoice.isChecked = prefs.getBoolean("force_voice_reply", true)
 
+        swWakeWord.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("hey_ev_wakeup", isChecked).apply()
+            EVAccessibilityService.instance?.onWakeWordSettingChanged(isChecked)
+        }
         swAutoArcade.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("auto_arcade_bot", isChecked).apply()
         }
@@ -100,12 +116,14 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnSaveKey).setOnClickListener {
             val key = etApiKey.text.toString().trim()
+            val memory = etUserMemory.text.toString().trim()
             val selectedModel = models[spModel.selectedItemPosition]
             prefs.edit()
                 .putString("gemini_api_key", key)
+                .putString("user_memory", memory)
                 .putString("gemini_model", selectedModel)
                 .apply()
-            Toast.makeText(this, "Saved ($selectedModel)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved ($selectedModel + Memory)", Toast.LENGTH_SHORT).show()
             updateStatus()
         }
 
@@ -152,7 +170,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnMicPerm).setOnClickListener {
-            val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+            val perms = mutableListOf(
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.ANSWER_PHONE_CALLS,
+                Manifest.permission.READ_PHONE_STATE
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 perms.add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -197,9 +219,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyHyperOsProtections() {
         try {
-            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "dumpsys deviceidle whitelist +$packageName"))
+            val cmd = "dumpsys deviceidle whitelist +$packageName; " +
+                "appops set $packageName PROJECT_MEDIA allow; " +
+                "appops set $packageName ACCESS_RESTRICTED_SETTINGS allow"
+            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
             if (process.waitFor() == 0) {
-                Toast.makeText(this, "Root Doze Whitelist Applied!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Root Doze & Screen Vision Grants Applied!", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
         }
@@ -222,6 +247,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatus() {
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val callGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val batteryExempt = pm.isIgnoringBatteryOptimizations(packageName)
         val accessEnabled = isAccessibilityEnabled()
@@ -233,8 +259,9 @@ class MainActivity : AppCompatActivity() {
             Active Model: $model
             API Key: ${if (hasKey) "READY" else "MISSING"}
             Microphone: ${if (micGranted) "GRANTED" else "MISSING"}
+            Call Control: ${if (callGranted) "GRANTED" else "MISSING"}
             Battery Unrestricted: ${if (batteryExempt) "ENABLED" else "RESTRICTED"}
-            Accessibility & Screen Vision: ${if (accessEnabled) "LIVE" else "DISABLED"}
+            Accessibility & Hey E.V: ${if (accessEnabled) "LIVE" else "DISABLED"}
         """.trimIndent()
     }
 

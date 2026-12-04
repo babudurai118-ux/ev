@@ -15,8 +15,10 @@ import java.util.concurrent.TimeUnit
 class GeminiLiveClient(
     private val apiKey: String,
     private val model: String,
+    private val userMemory: String,
     private val onSetupComplete: () -> Unit,
     private val onAudioBytesOutput: (ByteArray) -> Unit,
+    private val onTurnAudioFinished: () -> Unit,
     private val onTextOutput: (String, Boolean) -> Unit,
     private val onInterrupted: () -> Unit,
     private val onToolCall: (id: String, name: String, args: JSONObject) -> Unit,
@@ -84,15 +86,26 @@ class GeminiLiveClient(
             JSONObject().put("functionDeclarations", buildToolDeclarations())
         )
 
-        val sysPrompt = "You are E.V, an ultra-fast autonomous Android AI assistant with full screen vision and touch control. " +
-            "Always speak your answers clearly and concisely out loud, and confirm every action you complete. " +
-            "For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool, chess, or board games) " +
-            "or when get_screen_state returns empty/canvas UI, call look_at_screen. Every screenshot sent to you has a labeled " +
-            "pixel coordinate grid (X, Y) drawn directly on it—read the exact (X, Y) numbers from the grid! " +
-            "In Carrom Disc Pool: 1) First slide the striker along the bottom baseline using drag_gesture if needed, " +
-            "2) Then call look_at_screen again, 3) Pull straight backward from the exact center of the striker circle in the opposite " +
-            "direction of the target puck and corner pocket using drag_gesture(startX, startY, endX, endY, 500). " +
-            "Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
+        val memoryBlock = if (userMemory.isNotBlank()) "
+
+ABOUT THE USER:
+$userMemory" else ""
+        val sysPrompt = "You are E.V, a personal autonomous Android AI assistant with full screen vision, touch control, " +
+            "and hands-free phone call management.$memoryBlock
+
+" +
+            "INSTRUCTIONS:
+" +
+            "- Address the user naturally using their personal context above.
+" +
+            "- Always speak your answers clearly and concisely out loud, and confirm every action you complete.
+" +
+            "- When an incoming call arrives or the user asks to answer/pick up/decline/end a call, use manage_phone_call.
+" +
+            "- For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool) or when get_screen_state " +
+            "returns empty UI, call look_at_screen to read the labeled (X, Y) coordinate grid and use tap_coordinates or drag_gesture.
+" +
+            "- Never click payment, transfer, or account deletion buttons without explicit verbal confirmation."
 
         val genConfig = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
@@ -128,6 +141,22 @@ class GeminiLiveClient(
 
     private fun buildToolDeclarations(): JSONArray {
         return JSONArray()
+            .put(
+                JSONObject()
+                    .put("name", "manage_phone_call")
+                    .put("description", "Answers or ends/rejects an incoming or active phone call, and optionally turns speakerphone ON or OFF.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put(
+                                "properties",
+                                JSONObject()
+                                    .put("action", JSONObject().put("type", "STRING").put("description", "ANSWER, END, or SPEAKER_ON"))
+                            )
+                            .put("required", JSONArray().put("action"))
+                    )
+            )
             .put(
                 JSONObject()
                     .put("name", "get_screen_state")
@@ -172,7 +201,7 @@ class GeminiLiveClient(
             .put(
                 JSONObject()
                     .put("name", "drag_gesture")
-                    .put("description", "Performs a touch drag/pull gesture from (startX, startY) to (endX, endY) over durationMs using exact grid coordinates. Essential for positioning and pulling back the striker in Carrom Disc Pool.")
+                    .put("description", "Performs a touch drag/pull gesture from (startX, startY) to (endX, endY) over durationMs using exact grid coordinates.")
                     .put(
                         "parameters",
                         JSONObject()
@@ -392,6 +421,7 @@ class GeminiLiveClient(
                     }
                 }
                 if (sc.optBoolean("turnComplete", false)) {
+                    onTurnAudioFinished()
                     val fullText = turnTextBuffer.toString().trim()
                     turnTextBuffer.clear()
                     if (fullText.isNotEmpty()) {

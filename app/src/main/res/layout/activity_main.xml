@@ -32,7 +32,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="E.V // NEURAL AGENT v6"
+                    android:text="E.V // NEURAL AGENT v8"
                     android:textColor="#00E5FF"
                     android:textSize="19sp"
                     android:textStyle="bold" />
@@ -40,7 +40,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Gemini 3.8 Live • Trapezoid CV Bot • 24kHz PCM Audio"
+                    android:text="Hey E.V Wakeup • Call Answering • Smooth Audio • Memory"
                     android:textColor="#9AA0A6"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -66,13 +66,36 @@
             android:background="#121417"
             android:paddingHorizontal="10dp" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="PERSONAL MEMORY (What E.V knows about you):"
+            android:textColor="#00E5FF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etUserMemory"
+            android:layout_width="match_parent"
+            android:layout_height="84dp"
+            android:layout_marginTop="4dp"
+            android:background="#121417"
+            android:gravity="top|start"
+            android:hint="Tell E.V your name, city, preferences..."
+            android:inputType="textMultiLine"
+            android:padding="10dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#5F6368"
+            android:textSize="12sp" />
+
         <Button
             android:id="@+id/btnSaveKey"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#00E5FF"
-            android:text="Save API &amp; Model"
+            android:text="Save API, Model &amp; Memory"
             android:textColor="#000000"
             android:textStyle="bold" />
 
@@ -85,16 +108,25 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="HYBRID GAME &amp; VOICE ENGINE"
+            android:text="HANDS-FREE WAKEUP, CALLS &amp; GAME BOT"
             android:textColor="#00E5FF"
             android:textSize="13sp"
             android:textStyle="bold" />
 
         <Switch
-            android:id="@+id/swAutoArcade"
+            android:id="@+id/swWakeWord"
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:layout_marginTop="6dp"
+            android:checked="true"
+            android:text="Hands-Free &quot;Hey E.V&quot; Wakeup (Even When Paused)"
+            android:textColor="#E8EAED"
+            android:textSize="13sp" />
+
+        <Switch
+            android:id="@+id/swAutoArcade"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
             android:checked="true"
             android:text="Auto-Detect &amp; Play Games (Subway Surfers / City)"
             android:textColor="#E8EAED"
@@ -105,7 +137,7 @@
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:checked="true"
-            android:text="Always Speak Voice Replies (24kHz PCM + TTS)"
+            android:text="Always Speak Voice Replies (Jitter-Buffered Audio)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 
@@ -266,7 +298,7 @@
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:backgroundTint="#181C20"
-            android:text="1. Grant Microphone &amp; Notifications"
+            android:text="1. Grant Mic, Phone Calls &amp; Notifications"
             android:textColor="#FFFFFF" />
 
         <Button
@@ -293,7 +325,7 @@
             android:layout_height="44dp"
             android:layout_marginTop="8dp"
             android:backgroundTint="#181C20"
-            android:text="4. HyperOS Autostart &amp; Root Whitelist"
+            android:text="4. HyperOS Autostart &amp; Root Grants"
             android:textColor="#00E5FF" />
 
         <TextView

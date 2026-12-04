@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.Process
 import android.speech.tts.TextToSpeech
 import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import kotlin.math.abs
 
@@ -53,7 +55,7 @@ class AudioEngine(
         tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.US
-                tts?.setSpeechRate(1.06f)
+                tts?.setSpeechRate(1.05f)
                 ttsReady = true
             }
         }
@@ -93,32 +95,48 @@ class AudioEngine(
             outSampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(4800)
+        ).coerceAtLeast(9600)
 
         player = AudioTrack.Builder()
             .setAudioAttributes(speechAttributes)
             .setAudioFormat(outFormat)
-            .setBufferSizeInBytes(minOutBuf * 4)
+            .setBufferSizeInBytes(minOutBuf * 6)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        player?.play()
         recorder?.startRecording()
 
+        // Smooth jitter-buffered PCM consumer loop
         playbackJob = scope.launch(Dispatchers.IO) {
-            for (pcmBytes in pcmQueue) {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            // 24000 Hz * 2 bytes/sample * 0.22s = ~10,560 bytes pre-buffer so speech never stutters
+            val preBufferThreshold = 10560
+            val jitterAccumulator = ByteArrayOutputStream(16384)
+            var isTrackPlaying = false
+
+            for (chunk in pcmQueue) {
                 if (!isActive) break
-                if (pcmBytes.isNotEmpty()) {
-                    try {
-                        val track = player
-                        if (track != null && track.state == AudioTrack.STATE_INITIALIZED) {
-                            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                                track.play()
-                            }
-                            track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
-                        }
-                    } catch (_: Exception) {
+                if (chunk.isEmpty()) {
+                    // End-of-turn flush sentinel: play any remaining buffered tail immediately
+                    if (jitterAccumulator.size() > 0) {
+                        val tail = jitterAccumulator.toByteArray()
+                        jitterAccumulator.reset()
+                        writeToTrack(tail, startIfNeeded = true)
+                        isTrackPlaying = true
                     }
+                    continue
+                }
+
+                if (!isTrackPlaying) {
+                    jitterAccumulator.write(chunk)
+                    if (jitterAccumulator.size() >= preBufferThreshold) {
+                        val initialBurst = jitterAccumulator.toByteArray()
+                        jitterAccumulator.reset()
+                        writeToTrack(initialBurst, startIfNeeded = true)
+                        isTrackPlaying = true
+                    }
+                } else {
+                    writeToTrack(chunk, startIfNeeded = false)
                 }
             }
         }
@@ -145,6 +163,23 @@ class AudioEngine(
                     }
                 }
             }
+        }
+    }
+
+    private fun writeToTrack(bytes: ByteArray, startIfNeeded: Boolean) {
+        try {
+            val track = player ?: return
+            if (track.state != AudioTrack.STATE_INITIALIZED) return
+            if (startIfNeeded && track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                track.play()
+            }
+            var offset = 0
+            while (offset < bytes.size) {
+                val written = track.write(bytes, offset, bytes.size - offset, AudioTrack.WRITE_BLOCKING)
+                if (written <= 0) break
+                offset += written
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -194,12 +229,8 @@ class AudioEngine(
         pcmQueue.trySend(pcmBytes)
     }
 
-    fun playPcmBase64(base64Audio: String) {
-        try {
-            val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
-            enqueuePcmBytes(bytes)
-        } catch (_: Exception) {
-        }
+    fun flushRemainingAudio() {
+        pcmQueue.trySend(ByteArray(0))
     }
 
     fun speakDirect(text: String) {
@@ -210,7 +241,7 @@ class AudioEngine(
 
     fun speakFallbackIfSilent(text: String) {
         if (!ttsReady || text.isBlank()) return
-        if (System.currentTimeMillis() - lastLiveAudioTimestamp > 1400L) {
+        if (System.currentTimeMillis() - lastLiveAudioTimestamp > 1500L) {
             requestTransientAudioFocus()
             tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "ev_utterance")
         }
@@ -222,7 +253,6 @@ class AudioEngine(
         try {
             player?.pause()
             player?.flush()
-            player?.play()
             tts?.stop()
         } catch (_: Exception) {
         }
