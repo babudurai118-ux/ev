@@ -32,7 +32,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="E.V // NEURAL AGENT v8"
+                    android:text="E.V // NEURAL AGENT v9"
                     android:textColor="#00E5FF"
                     android:textSize="19sp"
                     android:textStyle="bold" />
@@ -40,7 +40,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Hey E.V Wakeup • Call Answering • Smooth Audio • Memory"
+                    android:text="Gemini 4 Live • Single Clean Voice • Auto-Learning Memory"
                     android:textColor="#9AA0A6"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -70,7 +70,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="PERSONAL MEMORY (What E.V knows about you):"
+            android:text="AUTO-LEARNING MEMORY FILE (ev_memory.json):"
             android:textColor="#00E5FF"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -78,26 +78,43 @@
         <EditText
             android:id="@+id/etUserMemory"
             android:layout_width="match_parent"
-            android:layout_height="84dp"
+            android:layout_height="110dp"
             android:layout_marginTop="4dp"
             android:background="#121417"
             android:gravity="top|start"
-            android:hint="Tell E.V your name, city, preferences..."
+            android:hint="E.V automatically saves facts and interaction logs here..."
             android:inputType="textMultiLine"
             android:padding="10dp"
             android:textColor="#FFFFFF"
             android:textColorHint="#5F6368"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnSaveKey"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:backgroundTint="#00E5FF"
-            android:text="Save API, Model &amp; Memory"
-            android:textColor="#000000"
-            android:textStyle="bold" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSaveKey"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:backgroundTint="#00E5FF"
+                android:text="Save API &amp; Memory"
+                android:textColor="#000000"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnClearLogs"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="#181C20"
+                android:text="Clear Logs"
+                android:textColor="#AAAAAA"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <View
             android:layout_width="match_parent"
@@ -108,7 +125,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="HANDS-FREE WAKEUP, CALLS &amp; GAME BOT"
+            android:text="HEY E.V WAKEUP &amp; GAME BOT"
             android:textColor="#00E5FF"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -119,7 +136,7 @@
             android:layout_height="42dp"
             android:layout_marginTop="6dp"
             android:checked="true"
-            android:text="Hands-Free &quot;Hey E.V&quot; Wakeup (Even When Paused)"
+            android:text="Hands-Free &quot;Hey E.V&quot; Wakeup (Active When Paused)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 
@@ -128,16 +145,7 @@
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:checked="true"
-            android:text="Auto-Detect &amp; Play Games (Subway Surfers / City)"
-            android:textColor="#E8EAED"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/swForceVoice"
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:checked="true"
-            android:text="Always Speak Voice Replies (Jitter-Buffered Audio)"
+            android:text="Auto-Detect &amp; Play Runners (Subway Surfers / City)"
             android:textColor="#E8EAED"
             android:textSize="13sp" />
 

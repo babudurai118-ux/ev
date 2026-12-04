@@ -14,7 +14,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -100,7 +99,6 @@ class EVAccessibilityService : AccessibilityService() {
                     refreshOrbAppearance()
                     if (active) {
                         Toast.makeText(this, "E.V Bot Mode: $gameName", Toast.LENGTH_SHORT).show()
-                        audioEngine?.speakDirect("Bot mode active for $gameName")
                     }
                 }
             }
@@ -140,21 +138,21 @@ class EVAccessibilityService : AccessibilityService() {
             if (isPaused) {
                 unpauseEV(silentToast = true)
             }
+            audioEngine?.playWakeChime()
+
             if (!trailingCommand.isNullOrBlank()) {
                 val lower = trailingCommand.lowercase()
-                if (isCallRinging && (lower.contains("answer") || lower.contains("pick") || lower.contains("accept") || lower.contains("call"))) {
-                    val answered = answerIncomingCall()
-                    audioEngine?.speakDirect(if (answered) "Answering your call" else "Could not answer call")
+                if (isCallRinging && (lower.contains("answer") || lower.contains("pick") || lower.contains("accept"))) {
+                    val ok = answerIncomingCall()
+                    Toast.makeText(this, if (ok) "Call Answered" else "Cannot answer call", Toast.LENGTH_SHORT).show()
                     return@post
                 }
-                if (lower.contains("end call") || lower.contains("reject") || lower.contains("decline") || lower.contains("hang up")) {
-                    endOrRejectCall()
-                    audioEngine?.speakDirect("Call ended")
+                if (lower.contains("decline") || lower.contains("reject") || lower.contains("end call") || lower.contains("hang up")) {
+                    val ok = declineOrEndCall()
+                    Toast.makeText(this, if (ok) "Call Declined" else "Cannot decline call", Toast.LENGTH_SHORT).show()
                     return@post
                 }
                 dispatchTextCommand(trailingCommand)
-            } else {
-                audioEngine?.speakDirect("Yes Durai?")
             }
         }
     }
@@ -172,7 +170,6 @@ class EVAccessibilityService : AccessibilityService() {
                     when (state) {
                         TelephonyManager.CALL_STATE_RINGING -> {
                             isCallRinging = true
-                            // Ensure "Hey E.V" wake-word is listening during incoming calls so you can say "Hey E.V answer call"
                             val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
                             if (isPaused && prefs.getBoolean("hey_ev_wakeup", true)) {
                                 wakeWordListener?.start()
@@ -180,7 +177,7 @@ class EVAccessibilityService : AccessibilityService() {
                         }
                         TelephonyManager.CALL_STATE_OFFHOOK -> {
                             isCallRinging = false
-                            // Mute E.V mic capture while you are talking on the call so it doesn't interrupt your conversation
+                            // Mute E.V mic during an active phone call so it does not interfere
                             audioEngine?.isMuted = true
                         }
                         TelephonyManager.CALL_STATE_IDLE -> {
@@ -202,6 +199,7 @@ class EVAccessibilityService : AccessibilityService() {
 
     @SuppressLint("MissingPermission")
     private fun answerIncomingCall(): Boolean {
+        if (!isCallRinging) return false
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
             return false
         }
@@ -209,7 +207,6 @@ class EVAccessibilityService : AccessibilityService() {
             val telecom = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
             @Suppress("DEPRECATION")
             telecom.acceptRingingCall()
-            mainHandler.postDelayed({ enableSpeakerphone(true) }, 900L)
             true
         } catch (_: Exception) {
             false
@@ -217,7 +214,7 @@ class EVAccessibilityService : AccessibilityService() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun endOrRejectCall(): Boolean {
+    private fun declineOrEndCall(): Boolean {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
             return false
         }
@@ -228,16 +225,6 @@ class EVAccessibilityService : AccessibilityService() {
             true
         } catch (_: Exception) {
             false
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun enableSpeakerphone(on: Boolean) {
-        try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            am.mode = AudioManager.MODE_IN_COMMUNICATION
-            am.isSpeakerphoneOn = on
-        } catch (_: Exception) {
         }
     }
 
@@ -377,10 +364,10 @@ class EVAccessibilityService : AccessibilityService() {
     private fun unpauseEV(silentToast: Boolean = false) {
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
-        val userMemory = prefs.getString("user_memory", MainActivity.DEFAULT_USER_MEMORY).orEmpty()
-        var model = prefs.getString("gemini_model", "gemini-3.8-live").orEmpty()
-        if (model == "gemini-4-live" || model.isEmpty()) {
-            model = "gemini-3.8-live"
+        val memoryContext = MemoryManager.buildContextForPrompt(this)
+        var model = prefs.getString("gemini_model", "gemini-4-live").orEmpty()
+        if (model.isEmpty()) {
+            model = "gemini-4-live"
             prefs.edit().putString("gemini_model", model).apply()
         }
 
@@ -389,7 +376,6 @@ class EVAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Release WakeWordListener mic lock before starting full-duplex AudioRecord
         wakeWordListener?.stop()
 
         isPaused = false
@@ -405,11 +391,6 @@ class EVAccessibilityService : AccessibilityService() {
                     if (localArcadeEngine?.isRunning != true) {
                         liveClient?.sendAudioChunk(b64Audio)
                     }
-                },
-                onSpeechEnded = {
-                    if (localArcadeEngine?.isRunning != true) {
-                        liveClient?.sendAudioStreamEnd()
-                    }
                 }
             )
         }
@@ -420,12 +401,11 @@ class EVAccessibilityService : AccessibilityService() {
             liveClient = GeminiLiveClient(
                 apiKey = apiKey,
                 model = model,
-                userMemory = userMemory,
+                memoryContext = memoryContext,
                 onSetupComplete = {
                     mainHandler.post {
                         if (!silentToast) {
-                            Toast.makeText(this, "E.V Live Ready", Toast.LENGTH_SHORT).show()
-                            audioEngine?.speakDirect("E.V online")
+                            Toast.makeText(this, "E.V Live Ready ($model)", Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
@@ -435,11 +415,8 @@ class EVAccessibilityService : AccessibilityService() {
                 onTurnAudioFinished = {
                     audioEngine?.flushRemainingAudio()
                 },
-                onTextOutput = { fullReply, isTurnEnd ->
-                    val forceVoice = prefs.getBoolean("force_voice_reply", true)
-                    if (isTurnEnd && forceVoice) {
-                        audioEngine?.speakFallbackIfSilent(fullReply)
-                    }
+                onTurnTranscript = { userText, assistantText ->
+                    MemoryManager.logInteraction(this, userText, assistantText)
                 },
                 onInterrupted = {
                     audioEngine?.clearPlaybackBuffer()
@@ -478,7 +455,7 @@ class EVAccessibilityService : AccessibilityService() {
         liveClient = null
         EVForegroundService.stop(this)
         refreshOrbAppearance()
-        Toast.makeText(this, "E.V Paused (Hey E.V Standby)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "E.V Paused (Say "Hey E.V" to wake)", Toast.LENGTH_SHORT).show()
         syncWakeWordState()
     }
 
@@ -549,15 +526,17 @@ class EVAccessibilityService : AccessibilityService() {
             val result = JSONObject()
             try {
                 when (name) {
+                    "save_memory" -> {
+                        val cat = args.optString("category", "general")
+                        val fact = args.optString("fact", "")
+                        MemoryManager.saveLearnedFact(this@EVAccessibilityService, cat, fact)
+                        result.put("saved", true)
+                    }
                     "manage_phone_call" -> {
                         val act = args.optString("action", "ANSWER").uppercase()
                         val ok = when (act) {
                             "ANSWER" -> answerIncomingCall()
-                            "END" -> endOrRejectCall()
-                            "SPEAKER_ON" -> {
-                                enableSpeakerphone(true)
-                                true
-                            }
+                            "DECLINE", "END" -> declineOrEndCall()
                             else -> false
                         }
                         result.put("success", ok)
@@ -987,7 +966,6 @@ class EVAccessibilityService : AccessibilityService() {
             }
         }
         pauseEV()
-        audioEngine?.shutdown()
         serviceScope.cancel()
         pillView?.let { windowManager.removeView(it) }
         closeKeyboardInput()

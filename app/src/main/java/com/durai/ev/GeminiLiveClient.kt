@@ -15,11 +15,11 @@ import java.util.concurrent.TimeUnit
 class GeminiLiveClient(
     private val apiKey: String,
     private val model: String,
-    private val userMemory: String,
+    private val memoryContext: String,
     private val onSetupComplete: () -> Unit,
     private val onAudioBytesOutput: (ByteArray) -> Unit,
     private val onTurnAudioFinished: () -> Unit,
-    private val onTextOutput: (String, Boolean) -> Unit,
+    private val onTurnTranscript: (userText: String, assistantText: String) -> Unit,
     private val onInterrupted: () -> Unit,
     private val onToolCall: (id: String, name: String, args: JSONObject) -> Unit,
     private val onStatusChange: (connected: Boolean, info: String) -> Unit
@@ -36,7 +36,8 @@ class GeminiLiveClient(
         private set
 
     private val pendingQueue = mutableListOf<String>()
-    private val turnTextBuffer = StringBuilder()
+    private val userTurnBuffer = StringBuilder()
+    private val modelTurnBuffer = StringBuilder()
 
     fun connect() {
         disconnect()
@@ -86,14 +87,16 @@ class GeminiLiveClient(
             JSONObject().put("functionDeclarations", buildToolDeclarations())
         )
 
-        val memoryBlock = if (userMemory.isNotBlank()) "\n\nABOUT THE USER:\n$userMemory" else ""
         val sysPrompt = """
-            You are E.V, a personal autonomous Android AI assistant with full screen vision, touch control, and hands-free phone call management.$memoryBlock
+            You are E.V, a personal autonomous Android AI assistant with persistent memory, screen vision, touch control, and call answering/declining.
 
-            INSTRUCTIONS:
-            - Address the user naturally using their personal context above.
-            - Always speak your answers clearly and concisely out loud, and confirm every action you complete.
-            - When an incoming call arrives or the user asks to answer/pick up/decline/end a call, use manage_phone_call.
+            $memoryContext
+
+            BEHAVIOR RULES:
+            - Use the USER PROFILE, LEARNED FACTS, and RECENT INTERACTIONS above naturally whenever relevant.
+            - Whenever the user shares new personal details, preferences, names, or corrections, automatically call save_memory(category, fact) so you remember it permanently.
+            - Speak your answers clearly and concisely out loud, and confirm every completed action.
+            - Only answer or decline/end phone calls when an incoming call is ringing or when the user asks you to answer or decline a call, using manage_phone_call.
             - For standard apps, use get_screen_state. When inside a game (such as Carrom Disc Pool) or when get_screen_state returns empty UI, call look_at_screen to read the labeled (X, Y) coordinate grid and use tap_coordinates or drag_gesture.
             - Never click payment, transfer, or account deletion buttons without explicit verbal confirmation.
         """.trimIndent()
@@ -116,6 +119,7 @@ class GeminiLiveClient(
             JSONObject()
                 .put("model", "models/$model")
                 .put("generationConfig", genConfig)
+                .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject())
                 .put(
                     "systemInstruction",
@@ -134,8 +138,8 @@ class GeminiLiveClient(
         return JSONArray()
             .put(
                 JSONObject()
-                    .put("name", "manage_phone_call")
-                    .put("description", "Answers or ends/rejects an incoming or active phone call, and optionally turns speakerphone ON or OFF.")
+                    .put("name", "save_memory")
+                    .put("description", "Saves an important new fact, preference, name, or detail about the user into persistent memory (ev_memory.json) for future sessions.")
                     .put(
                         "parameters",
                         JSONObject()
@@ -143,7 +147,24 @@ class GeminiLiveClient(
                             .put(
                                 "properties",
                                 JSONObject()
-                                    .put("action", JSONObject().put("type", "STRING").put("description", "ANSWER, END, or SPEAKER_ON"))
+                                    .put("category", JSONObject().put("type", "STRING").put("description", "preference, person, project, schedule, or general"))
+                                    .put("fact", JSONObject().put("type", "STRING").put("description", "Concise factual statement to remember"))
+                            )
+                            .put("required", JSONArray().put("category").put("fact"))
+                    )
+            )
+            .put(
+                JSONObject()
+                    .put("name", "manage_phone_call")
+                    .put("description", "Answers or declines/ends an incoming or active phone call when requested by the user.")
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put(
+                                "properties",
+                                JSONObject()
+                                    .put("action", JSONObject().put("type", "STRING").put("description", "ANSWER or DECLINE"))
                             )
                             .put("required", JSONArray().put("action"))
                     )
@@ -288,15 +309,6 @@ class GeminiLiveClient(
         webSocket?.send(msg.toString())
     }
 
-    fun sendAudioStreamEnd() {
-        if (!isConnected || !isSetupDone) return
-        val msg = JSONObject().put(
-            "realtimeInput",
-            JSONObject().put("audioStreamEnd", true)
-        )
-        webSocket?.send(msg.toString())
-    }
-
     fun sendVisionFrame(base64Jpeg: String) {
         if (!isConnected || !isSetupDone) return
         val msg = JSONObject().put(
@@ -312,6 +324,7 @@ class GeminiLiveClient(
     }
 
     fun sendTextCommand(text: String, screenJson: String, screenshotB64: String? = null) {
+        userTurnBuffer.append(text)
         val parts = JSONArray()
         if (!screenshotB64.isNullOrEmpty()) {
             parts.put(
@@ -323,7 +336,8 @@ class GeminiLiveClient(
                 )
             )
         }
-        val combined = "User request: $text\nVisible UI elements: $screenJson"
+        val combined = "User request: $text
+Visible UI elements: $screenJson"
         parts.put(JSONObject().put("text", combined))
 
         val msg = JSONObject().put(
@@ -380,13 +394,19 @@ class GeminiLiveClient(
             if (json.has("serverContent")) {
                 val sc = json.getJSONObject("serverContent")
                 if (sc.optBoolean("interrupted", false)) {
-                    turnTextBuffer.clear()
+                    modelTurnBuffer.clear()
                     onInterrupted()
+                }
+                if (sc.has("inputTranscription")) {
+                    val uText = sc.getJSONObject("inputTranscription").optString("text", "")
+                    if (uText.isNotBlank()) {
+                        userTurnBuffer.append(uText)
+                    }
                 }
                 if (sc.has("outputTranscription")) {
                     val transcript = sc.getJSONObject("outputTranscription").optString("text", "")
                     if (transcript.isNotBlank()) {
-                        turnTextBuffer.append(transcript)
+                        modelTurnBuffer.append(transcript)
                     }
                 }
                 if (sc.has("modelTurn")) {
@@ -405,7 +425,7 @@ class GeminiLiveClient(
                             } else if (part.has("text")) {
                                 val txt = part.optString("text", "")
                                 if (txt.isNotBlank()) {
-                                    turnTextBuffer.append(txt)
+                                    modelTurnBuffer.append(txt)
                                 }
                             }
                         }
@@ -413,10 +433,12 @@ class GeminiLiveClient(
                 }
                 if (sc.optBoolean("turnComplete", false)) {
                     onTurnAudioFinished()
-                    val fullText = turnTextBuffer.toString().trim()
-                    turnTextBuffer.clear()
-                    if (fullText.isNotEmpty()) {
-                        onTextOutput(fullText, true)
+                    val uFull = userTurnBuffer.toString().trim()
+                    val mFull = modelTurnBuffer.toString().trim()
+                    userTurnBuffer.clear()
+                    modelTurnBuffer.clear()
+                    if (uFull.isNotEmpty() || mFull.isNotEmpty()) {
+                        onTurnTranscript(uFull, mFull)
                     }
                 }
             }
@@ -441,7 +463,8 @@ class GeminiLiveClient(
     fun disconnect() {
         isConnected = false
         isSetupDone = false
-        turnTextBuffer.clear()
+        userTurnBuffer.clear()
+        modelTurnBuffer.clear()
         synchronized(pendingQueue) {
             pendingQueue.clear()
         }

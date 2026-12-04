@@ -28,19 +28,12 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    companion object {
-        const val DEFAULT_USER_MEMORY =
-            "User's name is Durai Babu (call him Durai), 16 years old, Class 12 CS student living in Chennai, India. " +
-            "He builds ESP32/Arduino robotics and AI projects, uses a rooted POCO X7 Pro (HyperOS), and prefers direct, no-sugarcoating answers."
-    }
-
     private lateinit var tvStatus: TextView
     private lateinit var etApiKey: EditText
     private lateinit var etUserMemory: EditText
     private lateinit var spModel: Spinner
     private lateinit var swWakeWord: Switch
     private lateinit var swAutoArcade: Switch
-    private lateinit var swForceVoice: Switch
 
     private lateinit var previewContainer: FrameLayout
     private lateinit var ivOrbPreview: ImageView
@@ -49,9 +42,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbOrbSize: SeekBar
 
     private val models = listOf(
+        "gemini-4-live",
         "gemini-3.8-live",
-        "gemini-3.8-live-extended-thinking",
-        "gemini-2.5-flash-native-audio-preview-12-2025"
+        "gemini-3.8-live-extended-thinking"
     )
 
     private val pickImageLauncher = registerForActivityResult(
@@ -77,7 +70,6 @@ class MainActivity : AppCompatActivity() {
         spModel = findViewById(R.id.spModel)
         swWakeWord = findViewById(R.id.swWakeWord)
         swAutoArcade = findViewById(R.id.swAutoArcade)
-        swForceVoice = findViewById(R.id.swForceVoice)
 
         previewContainer = findViewById(R.id.previewContainer)
         ivOrbPreview = findViewById(R.id.ivOrbPreview)
@@ -90,18 +82,17 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         etApiKey.setText(prefs.getString("gemini_api_key", ""))
-        etUserMemory.setText(prefs.getString("user_memory", DEFAULT_USER_MEMORY))
+        etUserMemory.setText(MemoryManager.getProfileText(this))
 
-        var savedModel = prefs.getString("gemini_model", "gemini-3.8-live") ?: "gemini-3.8-live"
+        var savedModel = prefs.getString("gemini_model", "gemini-4-live") ?: "gemini-4-live"
         if (!models.contains(savedModel)) {
-            savedModel = "gemini-3.8-live"
+            savedModel = "gemini-4-live"
             prefs.edit().putString("gemini_model", savedModel).apply()
         }
         spModel.setSelection(models.indexOf(savedModel).coerceAtLeast(0))
 
         swWakeWord.isChecked = prefs.getBoolean("hey_ev_wakeup", true)
         swAutoArcade.isChecked = prefs.getBoolean("auto_arcade_bot", true)
-        swForceVoice.isChecked = prefs.getBoolean("force_voice_reply", true)
 
         swWakeWord.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("hey_ev_wakeup", isChecked).apply()
@@ -110,9 +101,6 @@ class MainActivity : AppCompatActivity() {
         swAutoArcade.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("auto_arcade_bot", isChecked).apply()
         }
-        swForceVoice.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("force_voice_reply", isChecked).apply()
-        }
 
         findViewById<Button>(R.id.btnSaveKey).setOnClickListener {
             val key = etApiKey.text.toString().trim()
@@ -120,10 +108,16 @@ class MainActivity : AppCompatActivity() {
             val selectedModel = models[spModel.selectedItemPosition]
             prefs.edit()
                 .putString("gemini_api_key", key)
-                .putString("user_memory", memory)
                 .putString("gemini_model", selectedModel)
                 .apply()
-            Toast.makeText(this, "Saved ($selectedModel + Memory)", Toast.LENGTH_SHORT).show()
+            MemoryManager.setProfileText(this, memory)
+            Toast.makeText(this, "Saved ($selectedModel + ev_memory.json)", Toast.LENGTH_SHORT).show()
+            updateStatus()
+        }
+
+        findViewById<Button>(R.id.btnClearLogs).setOnClickListener {
+            MemoryManager.clearLearnedData(this)
+            Toast.makeText(this, "Cleared learned facts & interaction logs", Toast.LENGTH_SHORT).show()
             updateStatus()
         }
 
@@ -253,15 +247,17 @@ class MainActivity : AppCompatActivity() {
         val accessEnabled = isAccessibilityEnabled()
         val prefs = getSharedPreferences("ev_prefs", Context.MODE_PRIVATE)
         val hasKey = !prefs.getString("gemini_api_key", "").isNullOrEmpty()
-        val model = prefs.getString("gemini_model", "gemini-3.8-live")
+        val model = prefs.getString("gemini_model", "gemini-4-live")
+        val memStats = MemoryManager.getStatsSummary(this)
 
         tvStatus.text = """
             Active Model: $model
             API Key: ${if (hasKey) "READY" else "MISSING"}
             Microphone: ${if (micGranted) "GRANTED" else "MISSING"}
-            Call Control: ${if (callGranted) "GRANTED" else "MISSING"}
+            Call Answer/Decline: ${if (callGranted) "GRANTED" else "MISSING"}
             Battery Unrestricted: ${if (batteryExempt) "ENABLED" else "RESTRICTED"}
-            Accessibility & Hey E.V: ${if (accessEnabled) "LIVE" else "DISABLED"}
+            Accessibility & Hey E.V: ${if (accessEnabled) "LIVE (Say "Hey E.V" when orb is gray)" else "DISABLED"}
+            Memory File: $memStats
         """.trimIndent()
     }
 

@@ -70,7 +70,7 @@ class EVForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("E.V Active")
-            .setContentText("Say \"Hey E.V\" anytime • Voice & Call Ready")
+            .setContentText("Say "Hey E.V" anytime • Voice & Call Ready")
             .setSmallIcon(R.drawable.ic_ev_logo_badge)
             .setContentIntent(pendingIntent)
             .setOngoing(true)

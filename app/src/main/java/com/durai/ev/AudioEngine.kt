@@ -9,8 +9,8 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.ToneGenerator
 import android.os.Process
-import android.speech.tts.TextToSpeech
 import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,14 +19,17 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
-import java.util.Locale
 import kotlin.math.abs
 
+/**
+ * Pure single-voice 24kHz PCM audio engine for Gemini Live.
+ * Eliminates the duplicate low/robotic TextToSpeech voice completely and uses a 160ms
+ * jitter pre-buffer + URGENT_AUDIO thread priority so Gemini's native voice plays smoothly.
+ */
 class AudioEngine(
     context: Context,
     private val scope: CoroutineScope,
-    private val onAudioChunkBase64: (String) -> Unit,
-    private val onSpeechEnded: () -> Unit
+    private val onAudioChunkBase64: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -39,31 +42,15 @@ class AudioEngine(
     private val pcmQueue = Channel<ByteArray>(capacity = Channel.UNLIMITED)
     private var focusRequest: AudioFocusRequest? = null
 
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-
     @Volatile
     var isMuted: Boolean = true
-
-    @Volatile
-    var lastLiveAudioTimestamp: Long = 0L
 
     private val inSampleRate = 16000
     private val outSampleRate = 24000
 
-    init {
-        tts = TextToSpeech(appContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.US
-                tts?.setSpeechRate(1.05f)
-                ttsReady = true
-            }
-        }
-    }
-
     @SuppressLint("MissingPermission")
     fun start() {
-        stopAudioStreams()
+        stop()
         requestTransientAudioFocus()
 
         val minInBuf = AudioRecord.getMinBufferSize(
@@ -106,24 +93,23 @@ class AudioEngine(
 
         recorder?.startRecording()
 
-        // Smooth jitter-buffered PCM consumer loop
         playbackJob = scope.launch(Dispatchers.IO) {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            // 24000 Hz * 2 bytes/sample * 0.22s = ~10,560 bytes pre-buffer so speech never stutters
-            val preBufferThreshold = 10560
+            // 160ms pre-buffer at 24kHz 16-bit mono = 7,680 bytes (prevents syllable stuttering)
+            val preBufferThreshold = 7680
             val jitterAccumulator = ByteArrayOutputStream(16384)
             var isTrackPlaying = false
 
             for (chunk in pcmQueue) {
                 if (!isActive) break
                 if (chunk.isEmpty()) {
-                    // End-of-turn flush sentinel: play any remaining buffered tail immediately
+                    // End-of-turn flush sentinel
                     if (jitterAccumulator.size() > 0) {
                         val tail = jitterAccumulator.toByteArray()
                         jitterAccumulator.reset()
                         writeToTrack(tail, startIfNeeded = true)
-                        isTrackPlaying = true
                     }
+                    isTrackPlaying = false
                     continue
                 }
 
@@ -141,28 +127,36 @@ class AudioEngine(
             }
         }
 
+        // Continuous mic stream when unmuted so Gemini Live's server-side VAD handles natural pauses cleanly
         recordJob = scope.launch(Dispatchers.IO) {
             val buffer = ByteArray(2048)
             var hangOverFrames = 0
-            var wasSpeaking = false
 
             while (isActive) {
                 val read = recorder?.read(buffer, 0, buffer.size) ?: -1
                 if (read > 0 && !isMuted) {
                     if (hasSpeechEnergy(buffer, read)) {
-                        hangOverFrames = 14
-                        wasSpeaking = true
+                        hangOverFrames = 24
                     }
                     if (hangOverFrames > 0) {
                         hangOverFrames--
                         val b64 = Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
                         onAudioChunkBase64(b64)
-                    } else if (wasSpeaking) {
-                        wasSpeaking = false
-                        onSpeechEnded()
                     }
                 }
             }
+        }
+    }
+
+    fun playWakeChime() {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_ASSISTANT, 75)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 110)
+            scope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(180)
+                tg.release()
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -220,31 +214,16 @@ class AudioEngine(
             i += 2
         }
         val avg = if (samples > 0) sum / samples else 0
-        return avg > 85
+        return avg > 75
     }
 
     fun enqueuePcmBytes(pcmBytes: ByteArray) {
         if (pcmBytes.isEmpty()) return
-        lastLiveAudioTimestamp = System.currentTimeMillis()
         pcmQueue.trySend(pcmBytes)
     }
 
     fun flushRemainingAudio() {
         pcmQueue.trySend(ByteArray(0))
-    }
-
-    fun speakDirect(text: String) {
-        if (!ttsReady || text.isBlank()) return
-        requestTransientAudioFocus()
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ev_direct")
-    }
-
-    fun speakFallbackIfSilent(text: String) {
-        if (!ttsReady || text.isBlank()) return
-        if (System.currentTimeMillis() - lastLiveAudioTimestamp > 1500L) {
-            requestTransientAudioFocus()
-            tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "ev_utterance")
-        }
     }
 
     fun clearPlaybackBuffer() {
@@ -253,12 +232,11 @@ class AudioEngine(
         try {
             player?.pause()
             player?.flush()
-            tts?.stop()
         } catch (_: Exception) {
         }
     }
 
-    private fun stopAudioStreams() {
+    fun stop() {
         recordJob?.cancel()
         recordJob = null
         playbackJob?.cancel()
@@ -281,21 +259,5 @@ class AudioEngine(
         }
         player = null
         abandonAudioFocus()
-    }
-
-    fun stop() {
-        stopAudioStreams()
-        try {
-            tts?.stop()
-        } catch (_: Exception) {
-        }
-    }
-
-    fun shutdown() {
-        stop()
-        try {
-            tts?.shutdown()
-        } catch (_: Exception) {
-        }
     }
 }

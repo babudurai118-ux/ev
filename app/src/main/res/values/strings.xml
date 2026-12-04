@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">E.V</string>
-    <string name="accessibility_desc">Allows E.V to listen for Hey E.V, answer calls hands-free, see the screen, display its floating orb, and automate apps and games.</string>
+    <string name="accessibility_desc">Allows E.V to listen for Hey E.V, answer/decline calls when asked, see the screen, and automate apps and games.</string>
 </resources>
