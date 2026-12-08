@@ -10,6 +10,8 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.ToneGenerator
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Process
 import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
@@ -21,11 +23,6 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 
-/**
- * Pure single-voice 24kHz PCM audio engine for Gemini Live.
- * Eliminates the duplicate low/robotic TextToSpeech voice completely and uses a 160ms
- * jitter pre-buffer + URGENT_AUDIO thread priority so Gemini's native voice plays smoothly.
- */
 class AudioEngine(
     context: Context,
     private val scope: CoroutineScope,
@@ -36,6 +33,8 @@ class AudioEngine(
 
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
     private var recordJob: Job? = null
     private var playbackJob: Job? = null
 
@@ -44,6 +43,12 @@ class AudioEngine(
 
     @Volatile
     var isMuted: Boolean = true
+
+    @Volatile
+    private var isAssistantSpeaking: Boolean = false
+
+    @Volatile
+    private var lastPlaybackWriteMs: Long = 0L
 
     private val inSampleRate = 16000
     private val outSampleRate = 24000
@@ -60,15 +65,24 @@ class AudioEngine(
         ).coerceAtLeast(3200)
 
         recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
             inSampleRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
             minInBuf * 2
         )
 
-        val speechAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        recorder?.audioSessionId?.let { sessionId ->
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+            }
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+            }
+        }
+
+        val mediaAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
@@ -82,12 +96,12 @@ class AudioEngine(
             outSampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(9600)
+        ).coerceAtLeast(12000)
 
         player = AudioTrack.Builder()
-            .setAudioAttributes(speechAttributes)
+            .setAudioAttributes(mediaAttributes)
             .setAudioFormat(outFormat)
-            .setBufferSizeInBytes(minOutBuf * 6)
+            .setBufferSizeInBytes(minOutBuf * 8)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
@@ -95,24 +109,25 @@ class AudioEngine(
 
         playbackJob = scope.launch(Dispatchers.IO) {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            // 160ms pre-buffer at 24kHz 16-bit mono = 7,680 bytes (prevents syllable stuttering)
-            val preBufferThreshold = 7680
-            val jitterAccumulator = ByteArrayOutputStream(16384)
+            // 450ms pre-buffer at 24kHz 16-bit mono = 21,600 bytes to absorb 5G/Wi-Fi jitter
+            val preBufferThreshold = 21600
+            val jitterAccumulator = ByteArrayOutputStream(32768)
             var isTrackPlaying = false
 
             for (chunk in pcmQueue) {
                 if (!isActive) break
                 if (chunk.isEmpty()) {
-                    // End-of-turn flush sentinel
                     if (jitterAccumulator.size() > 0) {
                         val tail = jitterAccumulator.toByteArray()
                         jitterAccumulator.reset()
                         writeToTrack(tail, startIfNeeded = true)
                     }
                     isTrackPlaying = false
+                    isAssistantSpeaking = false
                     continue
                 }
 
+                isAssistantSpeaking = true
                 if (!isTrackPlaying) {
                     jitterAccumulator.write(chunk)
                     if (jitterAccumulator.size() >= preBufferThreshold) {
@@ -127,7 +142,6 @@ class AudioEngine(
             }
         }
 
-        // Continuous mic stream when unmuted so Gemini Live's server-side VAD handles natural pauses cleanly
         recordJob = scope.launch(Dispatchers.IO) {
             val buffer = ByteArray(2048)
             var hangOverFrames = 0
@@ -135,8 +149,13 @@ class AudioEngine(
             while (isActive) {
                 val read = recorder?.read(buffer, 0, buffer.size) ?: -1
                 if (read > 0 && !isMuted) {
-                    if (hasSpeechEnergy(buffer, read)) {
-                        hangOverFrames = 24
+                    val now = System.currentTimeMillis()
+                    // Echo-gate: require higher voice energy while E.V is actively speaking so speaker bleed doesn't self-interrupt
+                    val speakingCooldown = isAssistantSpeaking || (now - lastPlaybackWriteMs < 450L)
+                    val threshold = if (speakingCooldown) 650 else 80
+
+                    if (hasSpeechEnergy(buffer, read, threshold)) {
+                        hangOverFrames = 26
                     }
                     if (hangOverFrames > 0) {
                         hangOverFrames--
@@ -173,13 +192,14 @@ class AudioEngine(
                 if (written <= 0) break
                 offset += written
             }
+            lastPlaybackWriteMs = System.currentTimeMillis()
         } catch (_: Exception) {
         }
     }
 
     private fun requestTransientAudioFocus() {
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
@@ -203,7 +223,7 @@ class AudioEngine(
         focusRequest = null
     }
 
-    private fun hasSpeechEnergy(pcm: ByteArray, len: Int): Boolean {
+    private fun hasSpeechEnergy(pcm: ByteArray, len: Int, threshold: Int): Boolean {
         var sum = 0L
         var samples = 0
         var i = 0
@@ -214,7 +234,7 @@ class AudioEngine(
             i += 2
         }
         val avg = if (samples > 0) sum / samples else 0
-        return avg > 75
+        return avg > threshold
     }
 
     fun enqueuePcmBytes(pcmBytes: ByteArray) {
@@ -227,6 +247,7 @@ class AudioEngine(
     }
 
     fun clearPlaybackBuffer() {
+        isAssistantSpeaking = false
         while (pcmQueue.tryReceive().isSuccess) {
         }
         try {
@@ -237,6 +258,7 @@ class AudioEngine(
     }
 
     fun stop() {
+        isAssistantSpeaking = false
         recordJob?.cancel()
         recordJob = null
         playbackJob?.cancel()
@@ -244,6 +266,14 @@ class AudioEngine(
 
         while (pcmQueue.tryReceive().isSuccess) {
         }
+
+        try {
+            echoCanceler?.release()
+            noiseSuppressor?.release()
+        } catch (_: Exception) {
+        }
+        echoCanceler = null
+        noiseSuppressor = null
 
         try {
             recorder?.stop()

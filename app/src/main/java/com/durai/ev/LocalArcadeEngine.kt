@@ -28,8 +28,7 @@ class LocalArcadeEngine(
         private set
 
     private var currentLane = 1
-    private var lastLaneSwitchTime = 0L
-    private var lastVerticalActionTime = 0L
+    private var lastActionTime = 0L
     private var lastPlayTapTime = 0L
     private var stagnantFrameCount = 0
     private var prevCenterHash = 0
@@ -70,7 +69,6 @@ class LocalArcadeEngine(
         }
 
         if (rootChildCount == 0) return true
-
         return false
     }
 
@@ -111,8 +109,11 @@ class LocalArcadeEngine(
                     } finally {
                         frame.recycle()
                     }
+                    // Respect Android's 330ms Accessibility takeScreenshot() cooldown so zero frames get dropped
+                    delay(340)
+                } else {
+                    delay(360)
                 }
-                delay(55)
             }
         }
     }
@@ -125,6 +126,7 @@ class LocalArcadeEngine(
         val isLandscape = w > h
         val now = System.currentTimeMillis()
 
+        // 1. Detect static Menu / "Tap to Play" / Game Over screen
         var centerHash = 0
         val sampleXs = intArrayOf((w * 0.32f).toInt(), (w * 0.50f).toInt(), (w * 0.68f).toInt())
         val sampleYs = intArrayOf((h * 0.44f).toInt(), (h * 0.58f).toInt(), (h * 0.70f).toInt())
@@ -145,7 +147,7 @@ class LocalArcadeEngine(
         }
         prevCenterHash = centerHash
 
-        if (stagnantFrameCount >= 12 && (now - lastPlayTapTime > 2000L) && !isGestureBusy()) {
+        if (stagnantFrameCount >= 4 && (now - lastPlayTapTime > 2000L) && !isGestureBusy()) {
             stagnantFrameCount = 0
             lastPlayTapTime = now
             currentLane = 1
@@ -159,27 +161,27 @@ class LocalArcadeEngine(
             return
         }
 
+        // 2. Early-Horizon Perspective Trapezoid Scan (compensates for 340ms screenshot cadence)
+        // Scans higher up the track (0.34h .. 0.68h) to react before trains reach the player
         val horizonX = if (isLandscape) {
-            floatArrayOf(w * 0.40f, w * 0.50f, w * 0.60f)
+            floatArrayOf(w * 0.41f, w * 0.50f, w * 0.59f)
         } else {
-            floatArrayOf(w * 0.36f, w * 0.50f, w * 0.64f)
+            floatArrayOf(w * 0.38f, w * 0.50f, w * 0.62f)
         }
         val playerX = if (isLandscape) {
-            floatArrayOf(w * 0.30f, w * 0.50f, w * 0.70f)
+            floatArrayOf(w * 0.31f, w * 0.50f, w * 0.69f)
         } else {
-            floatArrayOf(w * 0.20f, w * 0.50f, w * 0.80f)
+            floatArrayOf(w * 0.22f, w * 0.50f, w * 0.78f)
         }
 
-        val yStart = (h * 0.42f).toInt()
-        val yEnd = (h * 0.78f).toInt()
+        val yStart = (h * 0.34f).toInt()
+        val yEnd = (h * 0.68f).toInt()
         val rows = 18
         val yStep = ((yEnd - yStart) / rows).coerceAtLeast(1)
 
-        val fullTrainScore = IntArray(3)
+        val trainScore = IntArray(3)
         val lowBarrierScore = IntArray(3)
-        val clearAboveScore = IntArray(3)
         val highBarrierScore = IntArray(3)
-        val clearFloorScore = IntArray(3)
         val laneClearance = IntArray(3)
 
         for (lane in 0..2) {
@@ -208,10 +210,10 @@ class LocalArcadeEngine(
                     gSum += g
                     bSum += b
 
-                    val isRedTrain = (r > 160 && g < 85 && b < 85)
-                    val isBlueTrain = (b > 160 && r < 85 && g < 125)
-                    val isYellowHazard = (r > 190 && g > 160 && b < 80)
-                    val isWhiteStripe = (r > 215 && g > 215 && b > 215)
+                    val isRedTrain = (r > 155 && g < 85 && b < 85)
+                    val isBlueTrain = (b > 155 && r < 85 && g < 125)
+                    val isYellowHazard = (r > 185 && g > 155 && b < 80)
+                    val isWhiteStripe = (r > 210 && g > 210 && b > 210)
                     if (isRedTrain || isBlueTrain || isYellowHazard || isWhiteStripe) {
                         solidSamples += 2
                     }
@@ -235,21 +237,11 @@ class LocalArcadeEngine(
                 prevB = avgB
 
                 val isBlockedRow = solidSamples >= 2
-
-                if (yNorm in 0.48f..0.74f && isBlockedRow) {
-                    fullTrainScore[lane] += solidSamples * 12
-                }
-                if (yNorm in 0.68f..0.76f) {
-                    if (isBlockedRow) lowBarrierScore[lane] += solidSamples * 18
-                    if (yNorm in 0.70f..0.76f && !isBlockedRow) clearFloorScore[lane] += 25
-                }
-                if (yNorm in 0.46f..0.58f && !isBlockedRow) {
-                    clearAboveScore[lane] += 25
-                }
-                if (yNorm in 0.52f..0.62f && isBlockedRow) {
-                    highBarrierScore[lane] += solidSamples * 18
-                }
-                if (!isBlockedRow) {
+                if (isBlockedRow) {
+                    trainScore[lane] += solidSamples * 12
+                    if (yNorm in 0.56f..0.68f) lowBarrierScore[lane] += solidSamples * 16
+                    if (yNorm in 0.40f..0.52f) highBarrierScore[lane] += solidSamples * 16
+                } else {
                     laneClearance[lane] += 20
                 }
 
@@ -258,37 +250,26 @@ class LocalArcadeEngine(
             }
         }
 
-        if (isGestureBusy()) return
+        if (isGestureBusy() || (now - lastActionTime < 220L)) return
 
-        val laneThreat = fullTrainScore[currentLane]
-        val isTrainBlocking = laneThreat >= 175
-        val isLowBarrier = !isTrainBlocking && lowBarrierScore[currentLane] >= 70 && clearAboveScore[currentLane] >= 75
-        val isHighBarrier = !isTrainBlocking && highBarrierScore[currentLane] >= 70 && clearFloorScore[currentLane] >= 50
-
-        if (isLowBarrier && (now - lastVerticalActionTime >= 260L)) {
-            lastVerticalActionTime = now
-            performSwipe("UP")
-            return
-        }
-
-        if (isHighBarrier && (now - lastVerticalActionTime >= 260L)) {
-            lastVerticalActionTime = now
-            performSwipe("DOWN")
-            return
-        }
-
-        if (isTrainBlocking && (now - lastLaneSwitchTime >= 220L)) {
+        if (trainScore[currentLane] >= 150) {
             val targetLane = when (currentLane) {
                 0 -> 1
                 2 -> 1
                 else -> if (laneClearance[0] >= laneClearance[2]) 0 else 2
             }
 
-            if (laneClearance[targetLane] > laneClearance[currentLane] || fullTrainScore[targetLane] + 35 < fullTrainScore[currentLane]) {
-                lastLaneSwitchTime = now
+            if (laneClearance[targetLane] > laneClearance[currentLane] || trainScore[targetLane] + 25 < trainScore[currentLane]) {
+                lastActionTime = now
                 val dir = if (targetLane < currentLane) "LEFT" else "RIGHT"
                 currentLane = targetLane
                 performSwipe(dir)
+            } else if (lowBarrierScore[currentLane] > highBarrierScore[currentLane]) {
+                lastActionTime = now
+                performSwipe("UP")
+            } else {
+                lastActionTime = now
+                performSwipe("DOWN")
             }
         }
     }
