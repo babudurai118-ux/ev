@@ -109,7 +109,7 @@ class GeminiLiveClient(
                - If the screen is on the ambient/notification lock screen without a keypad or password box visible, swipe up using scroll_screen("UP") or drag_gesture from bottom-center (x=540, y=1950) to top-center (x=540, y=600) over 250ms to bring up the PIN/Password entry screen.
             2. Entering the PIN or Password (Visual Fallback Priority):
                - Retrieve the user's saved lock screen PIN/password from USER PROFILE or LEARNED FACTS (or ask the user if none is saved yet).
-               - First, if an editable password field is present, attempt input_text(text=password).
+               - First, call get_screen_state on the keypad/keyboard screen—HyperOS exposes exact center (x, y) coordinates for digit/letter keys in elements. Use those exact element (x, y) coordinates to tap each character one by one with tap_coordinates (adding an extra beat before repeated characters), and only use look_at_screen grid coordinates for keys missing from get_screen_state.
                - Because Android/HyperOS lock screens block pasting into secure password fields, ALWAYS verify with look_at_screen or get_screen_state immediately after. If the field is still empty or blocked, switch straight to visual key-by-key tapping:
                  * Call look_at_screen to see the on-screen numeric keypad or QWERTY keyboard with the labeled (X, Y) coordinate grid.
                  * Read the exact (X, Y) center coordinates of each character/digit of the password in order.
